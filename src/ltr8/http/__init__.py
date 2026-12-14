@@ -1,0 +1,50 @@
+"""
+Reads a media type as RFC 9110 section 8.3.1 writes it, with the names of RFC 6838 section 4.2 and
+the structured syntax suffixes of RFC 6839.
+
+A ``MediaType`` is a small immutable value of this library's own, since the standard library has
+none that is exact: ``email.headerregistry`` reads more than the RFC does. It is made by a read:
+``MediaType.parse`` reads a text strictly. It holds the type and the subtype in lower case, the
+parameters by name in order, and the suffix. ``str(media_type)`` is its canonical text.
+
+A refusal is a ``MediaTypeError``, which is a ``ValueError``: a ``MediaTypeSyntaxError`` with a
+reason and an index, or a ``MediaTypeConstraintError`` that names the option broken. Beside each
+read is one whose name begins ``try_``, which answers None in place of a refusal, and one that
+answers whether.
+
+A text of more than 1,024 octets of UTF-8 is refused before it is read, unless a
+``MediaTypeParser`` is made with a larger ``max_length``, to 8,192 at most. A parser takes the
+other options too: ``min_length``, ``allow_parameters``, ``types`` and ``suffixes``.
+"""
+
+from ._errors import (
+    Constraint,
+    MediaTypeConstraintError,
+    MediaTypeError,
+    MediaTypeSyntaxError,
+    Reason,
+)
+from ._media_type import MediaType, MediaTypeParser, is_media_type_name
+
+__all__ = [
+    "Constraint",
+    "MediaType",
+    "MediaTypeConstraintError",
+    "MediaTypeError",
+    "MediaTypeParser",
+    "MediaTypeSyntaxError",
+    "Reason",
+    "is_media_type_name",
+]
+
+# Shown, and pickled, by the name a caller imports it by.
+for _public in (
+    MediaType,
+    MediaTypeConstraintError,
+    MediaTypeError,
+    MediaTypeParser,
+    MediaTypeSyntaxError,
+    is_media_type_name,
+):
+    _public.__module__ = __name__
+del _public

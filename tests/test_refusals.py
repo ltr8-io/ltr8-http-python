@@ -1,0 +1,260 @@
+"""What a refusal holds: its reason and index, a message that quotes nothing, and no text."""
+
+import contextlib
+import copy
+import gc
+import pickle
+import sys
+import traceback
+from typing import Any, get_args
+
+import pytest
+
+import ltr8.http as library
+from ltr8.http import (
+    MediaType,
+    MediaTypeConstraintError,
+    MediaTypeError,
+    MediaTypeParser,
+    MediaTypeSyntaxError,
+)
+
+SECRET = "SECRETx"
+
+# A text of each reason, the secret in it, and the reason and index it is refused at.
+SAMPLES: dict[str, tuple[str, int]] = {
+    "NO_SLASH": (SECRET, -1),
+    "MEDIA_RANGE": (f"{SECRET}/*", 8),
+    "TYPE_LENGTH": ("/" + SECRET, 0),
+    "TYPE_CHARACTER": (f"{SECRET}@/b", 7),
+    "SUBTYPE_LENGTH": (f"{SECRET}/", 8),
+    "SUBTYPE_CHARACTER": (f"{SECRET}/b@", 9),
+    "TRAILING_WHITESPACE": (f"{SECRET}/b \t", 9),
+    "SEPARATOR": (f"{SECRET}/b c", 10),
+    "PARAMETER_NAME": (f"{SECRET}/b;c", 11),
+    "UNCLOSED_QUOTE": (f'{SECRET}/b;c="d', 12),
+    "QUOTED_PAIR": (f'{SECRET}/b;c="\\\x01"', 13),
+    "QUOTED_CHARACTER": (f'{SECRET}/b;c="\x01"', 13),
+    "NO_VALUE": (f"{SECRET}/b;c=;", 12),
+    "DUPLICATE_PARAMETER": (f"{SECRET}/b;c=1;C=2", 14),
+}
+MESSAGES = {
+    "NO_SLASH": "the text holds no '/'",
+    "MEDIA_RANGE": "the '*' at index 8 makes a media range, which is no media type",
+    "TYPE_LENGTH": "the type, from index 0, is empty or of more than 127 characters",
+    "TYPE_CHARACTER": "the character at index 7 is not one that a type admits there",
+    "SUBTYPE_LENGTH": "the subtype, from index 8, is empty or of more than 127 characters",
+    "SUBTYPE_CHARACTER": "the character at index 9 is not one that a subtype admits there",
+    "TRAILING_WHITESPACE": "the text ends in whitespace, from index 9, after no ';'",
+    "SEPARATOR": "the character at index 10 is neither ';' nor the end of the text",
+    "PARAMETER_NAME": "the parameter is not a name and '=', and index 11 is where they end",
+    "UNCLOSED_QUOTE": "the quoted value that opens at index 12 is never closed",
+    "QUOTED_PAIR": "the '\\' at index 13 is not followed by a tab, a space or a visible character",
+    "QUOTED_CHARACTER": "the character at index 13 is not one that a quoted value holds",
+    "NO_VALUE": "index 12 is where a quoted value or a token character is missing after the '='",
+    "DUPLICATE_PARAMETER": "the parameter at index 14 repeats the name of an earlier one",
+}
+
+
+def _refusal(text: str) -> MediaTypeSyntaxError:
+    try:
+        MediaType.parse(text)
+    except MediaTypeSyntaxError as error:
+        return error
+    raise AssertionError(f"{text!r} was read")
+
+
+def test_every_reason_has_a_sample_and_a_message() -> None:
+    assert list(SAMPLES) == list(get_args(library.Reason)) == list(MESSAGES)
+    assert len(SAMPLES) == 14
+
+
+@pytest.mark.parametrize("reason", SAMPLES)
+def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
+    text, index = SAMPLES[reason]
+    error = _refusal(text)
+    assert (error.reason, error.index) == (reason, index)
+    assert type(error.index) is int
+    assert str(error) == MESSAGES[reason]
+    assert SECRET not in str(error)
+    # A range that starts past 0, and a character beyond ASCII before it, move the index and no
+    # other word of the message.
+    shifted = "\U0001f600\U000000e9" + text
+    moved = None
+    try:
+        MediaType.parse(shifted, 2)
+    except MediaTypeSyntaxError as raised:
+        moved = raised
+    assert moved is not None
+    assert moved.reason == reason
+    assert moved.index == (index if index < 0 else index + 2)
+    assert str(moved) == MESSAGES[reason].replace(f"index {index}", f"index {index + 2}")
+
+
+@pytest.mark.parametrize("reason", SAMPLES)
+def test_no_attribute_holds_the_text_and_the_context_and_cause_are_empty(reason: str) -> None:
+    error = _refusal(SAMPLES[reason][0])
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert error.args == (MESSAGES[reason], reason, SAMPLES[reason][1])
+    assert vars(error) == {"reason": reason, "index": SAMPLES[reason][1]}
+    assert SECRET not in repr(error)
+    assert SECRET not in "".join(traceback.format_exception_only(error))
+    # The refusal answered by a parser, and by the read that raises for a part, hold none either.
+    for parse in (MediaTypeParser().parse, lambda t: MediaType.parse(t, 0, len(t))):
+        with pytest.raises(MediaTypeSyntaxError) as raised:
+            parse(SAMPLES[reason][0])
+        assert raised.value.__context__ is None
+        assert raised.value.__cause__ is None
+        assert SECRET not in repr(raised.value.args)
+
+
+def test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own() -> None:
+    class Loud(str):
+        __slots__ = ()
+
+        def __repr__(self) -> str:
+            return "LOUD"
+
+        def __str__(self) -> str:
+            return "LOUD"
+
+    for reason, (text, _) in SAMPLES.items():
+        error = _refusal(Loud(text))
+        assert str(error) == MESSAGES[reason]
+        assert "LOUD" not in repr(error.args)
+
+
+@pytest.mark.parametrize("reason", SAMPLES)
+def test_pickles_and_copies_whole(reason: str) -> None:
+    error = _refusal(SAMPLES[reason][0])
+    for other in (
+        *(pickle.loads(pickle.dumps(error, protocol)) for protocol in range(5)),
+        copy.copy(error),
+        copy.deepcopy(error),
+    ):
+        assert type(other) is MediaTypeSyntaxError
+        assert (other.reason, other.index, str(other), other.args) == (
+            error.reason,
+            error.index,
+            str(error),
+            error.args,
+        )
+
+
+CONSTRAINTS: dict[str, tuple[Any, str, str]] = {
+    "MIN_LENGTH": (
+        MediaTypeParser(min_length=20),
+        "a/b",
+        "the text is of fewer octets of UTF-8 than min_length 20",
+    ),
+    "MAX_LENGTH": (
+        MediaTypeParser(max_length=2),
+        "a/b",
+        "the text is of more octets of UTF-8 than max_length 2",
+    ),
+    "ALLOW_PARAMETERS": (
+        MediaTypeParser(allow_parameters=False),
+        f"a/b;{SECRET}=c",
+        "the media type has a parameter, and allow_parameters is False",
+    ),
+    "TYPES": (
+        MediaTypeParser(types=["text"]),
+        f"{SECRET}/b",
+        "the type of the media type is not one of types",
+    ),
+    "SUFFIXES": (
+        MediaTypeParser(suffixes=["json"]),
+        f"a/{SECRET}",
+        "the subtype of the media type is none of suffixes and has none of them",
+    ),
+}
+
+
+def test_every_constraint_has_a_case() -> None:
+    assert list(CONSTRAINTS) == list(get_args(library.Constraint))
+
+
+@pytest.mark.parametrize("constraint", CONSTRAINTS)
+def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> None:
+    parser, text, message = CONSTRAINTS[constraint]
+    with pytest.raises(MediaTypeConstraintError) as raised:
+        parser.parse(text)
+    error = raised.value
+    assert error.constraint == constraint
+    assert str(error) == message
+    assert error.args == (message, constraint)
+    assert vars(error) == {"constraint": constraint}
+    assert error.__context__ is None
+    assert error.__cause__ is None
+    assert SECRET not in repr(error)
+    assert isinstance(error, MediaTypeError)
+    assert isinstance(error, ValueError)
+    other = pickle.loads(pickle.dumps(error))
+    assert (type(other), other.constraint, str(other)) == (
+        MediaTypeConstraintError,
+        constraint,
+        message,
+    )
+    assert copy.deepcopy(error).args == error.args
+    # The default maximum is the one a text is held to where none is set.
+    with pytest.raises(
+        MediaTypeConstraintError,
+        match=r"^the text is of more octets of UTF-8 than max_length 1024$",
+    ):
+        MediaType.parse("a/b;c=" + "d" * 1030)
+
+
+def test_the_error_types() -> None:
+    assert MediaTypeSyntaxError.__mro__[1:3] == (MediaTypeError, ValueError)
+    assert MediaTypeConstraintError.__mro__[1:3] == (MediaTypeError, ValueError)
+    assert MediaTypeError.__mro__[1] is ValueError
+    # A refusal is the type itself and is not wrapped in another.
+    for reason, (text, _) in SAMPLES.items():
+        assert type(_refusal(text)) is MediaTypeSyntaxError, reason
+
+
+def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
+    before = sys.get_int_max_str_digits()
+    sys.set_int_max_str_digits(640)
+    try:
+        for reason, (text, _) in SAMPLES.items():
+            assert str(_refusal(text)) == MESSAGES[reason]
+        with pytest.raises(MediaTypeConstraintError, match=r"max_length 2$"):
+            MediaTypeParser(max_length=2).parse("a/bcd")
+    finally:
+        sys.set_int_max_str_digits(before)
+
+
+def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
+    gc.collect()
+    gc.disable()
+    try:
+        for _ in range(200):
+            for text, _ in SAMPLES.values():
+                MediaType.try_parse(text)
+                try:
+                    MediaType.parse(text)
+                except MediaTypeSyntaxError as error:
+                    del error
+            with contextlib.suppress(MediaTypeConstraintError):
+                MediaTypeParser(max_length=1).parse("a/b")
+        assert gc.collect() == 0
+    finally:
+        gc.enable()
+
+
+def test_a_repeated_name_is_refused_after_its_value_is_read_and_before_what_follows() -> None:
+    # The value's own fault is met first, and the repeat before the character after the value.
+    def _reason(text: str) -> tuple[str, int]:
+        with pytest.raises(MediaTypeSyntaxError) as raised:
+            MediaType.parse(text)
+        return raised.value.reason, raised.value.index
+
+    assert _reason("a/b;c=1;C=") == ("NO_VALUE", 10)
+    assert _reason('a/b;c=1;C="x') == ("UNCLOSED_QUOTE", 10)
+    assert _reason('a/b;c=1;C="\\\x01"') == ("QUOTED_PAIR", 11)
+    assert _reason("a/b;c=1;C=2") == ("DUPLICATE_PARAMETER", 8)
+    assert _reason("a/b;c=1;C=2 ;") == ("DUPLICATE_PARAMETER", 8)
+    assert _reason("a/b;c=1;C=2\x01") == ("DUPLICATE_PARAMETER", 8)
+    assert _reason('a/b;c=1;C="2"x') == ("DUPLICATE_PARAMETER", 8)
