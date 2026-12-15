@@ -19,6 +19,11 @@ def _public(value: object) -> list[str]:
     return [name for name in dir(value) if not name.startswith("_")]
 
 
+def _fget(prop: Any) -> Any:
+    """The getter of a property, which the type of a class attribute does not show."""
+    return prop.fget
+
+
 def test_publishes_these_names() -> None:
     assert library.__all__ == [
         "Constraint",
@@ -51,7 +56,7 @@ def test_publishes_these_members() -> None:
     )
     assert inspect.get_annotations(library.MediaTypeSyntaxError) == {
         "reason": library.Reason,
-        "index": int,
+        "index": int | None,
     }
     assert inspect.get_annotations(library.MediaTypeConstraintError) == {
         "constraint": library.Constraint
@@ -60,7 +65,7 @@ def test_publishes_these_members() -> None:
     assert library.MediaTypeSyntaxError.__mro__[1] is library.MediaTypeError
     assert library.MediaTypeConstraintError.__mro__[1] is library.MediaTypeError
     assert library.MediaTypeError.__mro__[1] is ValueError
-    assert MediaType.__slots__ == ("_items", "_parameters", "_subtype", "_type")
+    assert MediaType.__slots__ == ("_parameters", "_subtype", "_type")
     assert MediaType.__mro__ == (MediaType, object)
     assert MediaTypeParser.__mro__ == (MediaTypeParser, object)
 
@@ -119,18 +124,18 @@ def test_every_type_hint_resolves() -> None:
         elif name not in ALIASES:
             get_type_hints(value)
     assert get_type_hints(library.MediaTypeSyntaxError)["reason"] == library.Reason
-    assert get_type_hints(library.MediaTypeSyntaxError)["index"] is int
+    assert get_type_hints(library.MediaTypeSyntaxError)["index"] == int | None
     assert get_type_hints(library.MediaTypeConstraintError)["constraint"] == library.Constraint
     assert get_type_hints(library.is_media_type_name)["return"] is bool
     assert get_type_hints(MediaType.parameter)["return"] == str | None
-    assert get_type_hints(MediaType.parameters.fget)["return"] == Mapping[str, str]  # type: ignore[attr-defined]
-    assert get_type_hints(MediaType.suffix.fget)["return"] == str | None  # type: ignore[attr-defined]
-    assert get_type_hints(MediaType.type.fget)["return"] is str  # type: ignore[attr-defined]
+    assert get_type_hints(_fget(MediaType.parameters))["return"] == Mapping[str, str]
+    assert get_type_hints(_fget(MediaType.suffix))["return"] == str | None
+    assert get_type_hints(_fget(MediaType.type))["return"] is str
     assert get_type_hints(MediaTypeParser.parse)["return"] is MediaType
     assert get_type_hints(MediaTypeParser.try_parse)["return"] == MediaType | None
     assert get_type_hints(MediaTypeParser.violation)["return"] == library.Constraint | None
     assert get_type_hints(MediaTypeParser.__init__)["max_length"] == int | None
-    assert get_type_hints(MediaTypeParser.types.fget)["return"] == tuple[str, ...] | None  # type: ignore[attr-defined]
+    assert get_type_hints(_fget(MediaTypeParser.types))["return"] == tuple[str, ...] | None
 
 
 def test_names_the_values_a_caller_may_meet() -> None:

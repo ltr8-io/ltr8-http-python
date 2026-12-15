@@ -22,8 +22,8 @@ from ltr8.http import (
 SECRET = "SECRETx"
 
 # A text of each reason, the secret in it, and the reason and index it is refused at.
-SAMPLES: dict[str, tuple[str, int]] = {
-    "NO_SLASH": (SECRET, -1),
+SAMPLES: dict[str, tuple[str, int | None]] = {
+    "NO_SLASH": (SECRET, None),
     "MEDIA_RANGE": (f"{SECRET}/*", 8),
     "TYPE_LENGTH": ("/" + SECRET, 0),
     "TYPE_CHARACTER": (f"{SECRET}@/b", 7),
@@ -74,7 +74,8 @@ def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
     text, index = SAMPLES[reason]
     error = _refusal(text)
     assert (error.reason, error.index) == (reason, index)
-    assert type(error.index) is int
+    assert (error.index is None) is (reason == "NO_SLASH")
+    assert reason == "NO_SLASH" or type(error.index) is int
     assert str(error) == MESSAGES[reason]
     assert SECRET not in str(error)
     # A range that starts past 0, and a character beyond ASCII before it, move the index and no
@@ -87,8 +88,11 @@ def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
         moved = raised
     assert moved is not None
     assert moved.reason == reason
-    assert moved.index == (index if index < 0 else index + 2)
-    assert str(moved) == MESSAGES[reason].replace(f"index {index}", f"index {index + 2}")
+    assert moved.index == (None if index is None else index + 2)
+    expected = MESSAGES[reason]
+    if index is not None:
+        expected = expected.replace(f"index {index}", f"index {index + 2}")
+    assert str(moved) == expected
 
 
 @pytest.mark.parametrize("reason", SAMPLES)
@@ -246,7 +250,7 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
 
 def test_a_repeated_name_is_refused_after_its_value_is_read_and_before_what_follows() -> None:
     # The value's own fault is met first, and the repeat before the character after the value.
-    def _reason(text: str) -> tuple[str, int]:
+    def _reason(text: str) -> tuple[str, int | None]:
         with pytest.raises(MediaTypeSyntaxError) as raised:
             MediaType.parse(text)
         return raised.value.reason, raised.value.index

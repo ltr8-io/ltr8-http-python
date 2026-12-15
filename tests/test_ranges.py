@@ -13,7 +13,7 @@ from tests import LONE
 READS = [MediaType.parse, MediaTypeParser().parse, MediaTypeParser(max_length=8192).parse]
 
 
-def _refused(read: Any, text: str, *arguments: Any) -> tuple[str, int]:
+def _refused(read: Any, text: str, *arguments: Any) -> tuple[str, int | None]:
     with pytest.raises(MediaTypeSyntaxError) as raised:
         read(text, *arguments)
     return raised.value.reason, raised.value.index
@@ -46,7 +46,7 @@ def test_an_index_counts_from_the_start_of_the_text_in_code_points(read: Any) ->
     assert _refused(read, larger, 0, 8) == ("TYPE_CHARACTER", 0)
     assert _refused(read, larger, 1, 8) == ("TYPE_CHARACTER", 1)
     # The end of a part that holds no slash is no position.
-    assert _refused(read, larger, 2, 6) == ("NO_SLASH", -1)
+    assert _refused(read, larger, 2, 6) == ("NO_SLASH", None)
     assert _refused(read, "a/b;c=d", 0, 5) == ("PARAMETER_NAME", 5)
     assert _refused(read, "xxa/b;c=d", 2, 4) == ("SUBTYPE_LENGTH", 4)
     assert _refused(read, "xxa/b ", 2) == ("TRAILING_WHITESPACE", 5)
@@ -60,12 +60,12 @@ def test_pos_and_endpos_are_held_to_the_text_as_re_holds_them(read: Any) -> None
     assert read("a/b", 0, sys.maxsize) == MediaType.parse("a/b")
     assert read("a/b", 0, 2**100) == MediaType.parse("a/b")
     assert read("xa/b", 1, 2**100) == MediaType.parse("a/b")
-    assert _refused(read, "a/b", 3, 100) == ("NO_SLASH", -1)
-    assert _refused(read, "a/b", 100) == ("NO_SLASH", -1)
+    assert _refused(read, "a/b", 3, 100) == ("NO_SLASH", None)
+    assert _refused(read, "a/b", 100) == ("NO_SLASH", None)
     # Where the end is before the start the range is empty, at the start.
-    assert _refused(read, "a/b", 2, 1) == ("NO_SLASH", -1)
-    assert _refused(read, "a/b", -1, -1) == ("NO_SLASH", -1)
-    assert _refused(read, "a/b", 2**100) == ("NO_SLASH", -1)
+    assert _refused(read, "a/b", 2, 1) == ("NO_SLASH", None)
+    assert _refused(read, "a/b", -1, -1) == ("NO_SLASH", None)
+    assert _refused(read, "a/b", 2**100) == ("NO_SLASH", None)
 
 
 @pytest.mark.parametrize("read", READS)

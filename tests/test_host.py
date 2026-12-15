@@ -23,7 +23,7 @@ def _host(text: str) -> tuple[str, dict[str, str], int]:
     return header.content_type, dict(header.params), len(header.defects)
 
 
-def _reason(text: str) -> tuple[str, int]:
+def _reason(text: str) -> tuple[str, int | None]:
     with pytest.raises(MediaTypeSyntaxError) as raised:
         MediaType.parse(text)
     return raised.value.reason, raised.value.index
@@ -40,14 +40,16 @@ def test_the_hosts_header_reader_takes_what_the_library_refuses() -> None:
     assert _host("text /plain")[0] == "text/plain"
     assert _reason("text /plain") == ("TYPE_CHARACTER", 4)
     # No slash is read as text/plain, and with a defect noted that a caller may not look for.
-    assert _host("texthtml")[0] == "text/plain"
-    assert _reason("texthtml") == ("NO_SLASH", -1)
+    assert _host("texthtml") == ("text/plain", {}, 1)
+    assert _reason("texthtml") == ("NO_SLASH", None)
     # A name over 127 characters.
     long_name = "a" * 128
     assert _host(f"text/{long_name}")[0] == f"text/{long_name}"
     assert _reason(f"text/{long_name}") == ("SUBTYPE_LENGTH", 5)
-    # A name twice is not a refusal, and is no error to ``params``.
-    assert "a" in _host("text/html;a=b;a=c")[1]
+    # A name twice is no error to ``params``: of one case it keeps the first and notes a defect,
+    # and of two it keeps the last and notes none.
+    assert _host("text/html;a=b;a=c") == ("text/html", {"a": "b"}, 1)
+    assert _host("text/html;a=b;A=c") == ("text/html", {"a": "c"}, 0)
     assert _reason("text/html;a=b;a=c") == ("DUPLICATE_PARAMETER", 14)
     # Whitespace at the end.
     assert _host("text/plain ")[0] == "text/plain"
@@ -82,6 +84,10 @@ def test_no_pattern_of_the_library_has_a_group_a_look_or_a_possessive_run_or_lea
         assert _unsafe(value.pattern) == [], (name, value.pattern)
 
 
+# `~`, the last printable character of ASCII, and the last that a pattern of the library may name.
+LAST = 0x7E
+
+
 def _unsafe(pattern: str) -> list[str]:
     """
     What a pattern holds that is outside a run of single characters: a group, an atomic or
@@ -94,14 +100,19 @@ def _unsafe(pattern: str) -> list[str]:
     def walk(items: Any) -> None:
         for operation, argument in items:
             name = str(operation)
-            if name in ("LITERAL", "NOT_LITERAL"):
+            if name == "LITERAL":
+                if argument > LAST:
+                    found.append(f"LITERAL {argument:#x} is beyond ASCII's printable range")
                 continue
             if name == "IN":
-                found.extend(
-                    f"{kind} {value}"
-                    for kind, value in argument
-                    if str(kind) not in ("LITERAL", "RANGE", "NEGATE")
-                )
+                for kind, value in argument:
+                    # A negated class admits what it does not list, which is beyond ASCII.
+                    if str(kind) == "LITERAL" and value > LAST:
+                        found.append(f"LITERAL {value:#x} is beyond ASCII's printable range")
+                    elif str(kind) == "RANGE" and value[1] > LAST:
+                        found.append(f"RANGE {value} is beyond ASCII's printable range")
+                    elif str(kind) not in ("LITERAL", "RANGE"):
+                        found.append(f"{kind} {value}")
             elif name in ("MAX_REPEAT", "MIN_REPEAT"):
                 _, _, body = argument
                 if len(body) != 1 or str(body[0][0]) not in ("IN", "LITERAL"):
@@ -129,6 +140,16 @@ def test_the_guard_finds_each_form_that_the_fault_of_cpython_3_11_4_is_in() -> N
         r"(?:ab)*",
         r"a++",
         r"a*+",
+        r"[\x80-\xff]*",
+        r"[a\x7f]",
+        r"[a-\x7f]",
+        "[a-\u00e9]",
+        "\u00e9",
+        "[\u00e9]",
+        r"[^a]",
+        r"[a-z]\x7f",
+        ".",
+        r"[\x00-\x1f]\xe9",
     ):
         assert _unsafe(bad) != [], bad
     for good in (r"[A-Za-z0-9!#$&\-^_.+]*", r"[A-Za-z0-9][a-z]{0,126}", r"\\(.)", r"[ \t]*"):

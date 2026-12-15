@@ -87,7 +87,7 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
 
 
 def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> None:
-    assert "`NO_SLASH` names no position, and its index is -1" in PROSE
+    assert "`NO_SLASH` names no position, and its index is `None`" in PROSE
     assert "`MEDIA_RANGE`" in PROSE
     assert "Python 3.11 or later" in PROSE
     assert sys.version_info >= (3, 11)
@@ -112,11 +112,6 @@ def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> Non
 
 def test_states_each_figure_of_the_costs_it_names() -> None:
     assert "A part of a larger text is not copied" in PROSE
-    assert "**The worst memory is 29 times the octets**" in PROSE
-    # 1,296 parameters of two characters make a text of 6,483 octets.
-    names = "zyxwvutsrqponmlkjihgfedcba9876543210"
-    text = "a/b" + "".join(f";{a}{b}=1" for a in names for b in names)
-    assert len(text) == 6_483
-    assert len(MediaTypeParser(max_length=8192).parse(text).parameters) == 1_296
+    assert "**The worst memory is 28 times the octets** on Python 3.11 and 26 times" in PROSE
     assert "`;` repeated" in PROSE
     assert len("a/b" + ";" * 8189) == 8192

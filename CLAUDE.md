@@ -150,7 +150,8 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 ## Invariants
 
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
-broken.
+broken, but for one: the length's order, the least first, cannot be seen to fail, since a
+`min_length` above the `max_length` makes no parser, so that no text is refused for both.
 
 - **Every case of the suite is asked, and passes**: 3,159 at the pin, of which 2,849 are run and
   310, the cases of `octets` (the port lacks that capability), are skipped, with the count of each
@@ -183,7 +184,7 @@ broken.
   every one after `a/b`, over random texts with options, over names, and over a text of many
   parameters in descending order (`test_differential.py`).
 - **The length is the octets of the UTF-8 of the text as written, judged before any character is
-  read**, the least first (`test_limits.py::
+  read**, the least first, which no test can see fail (`test_limits.py::
   test_the_least_is_judged_before_the_most_and_before_any_character_is_read`,
   `::test_a_text_is_counted_in_the_octets_of_its_utf_8`). A lone surrogate counts 3, and a part of a
   larger text has its own length (`::test_a_part_of_a_larger_text_is_counted_by_its_own_length`).
@@ -199,18 +200,23 @@ broken.
   (`::test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most`). The
   counting functions agree with the encoding over every short text
   (`::test_the_counting_functions_agree_with_the_encoding_over_every_short_text`).
-- **A read holds at most 29 times its octets**, for 1,296 parameters of names of two characters in
-  descending order, which is the most parameters of distinct names that 8,192 octets hold
-  (`test_limits.py::test_a_read_holds_a_small_multiple_of_the_octets_of_its_text`). A repeated name
+- **A read holds at most 28 times its octets**, 26 on Python 3.12 and later, for 1,637 parameters
+  of names of two characters in descending order, made of all 51 characters that a name may have
+  once its case is folded, which is the most parameters of distinct names that 8,192 octets hold.
+  A refusal after the last of them holds 18 times, and a quoted value that is all escapes 21. Each
+  figure of the README's tables is held within 5% or 0.3 KB by its row, and `scripts/measure.py`
+  asserts the result and the octets of each text it prints
+  (`test_costs.py`, each test, and
+  `test_limits.py::test_a_read_holds_a_small_multiple_of_the_octets_of_its_text`). A repeated name
   is found by a dictionary of the names folded, so that the time is linear
   (`test_differential.py::test_agrees_with_a_text_of_many_parameters_in_descending_order`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
   passed, with a character beyond U+FFFF before it
   (`test_refusals.py::test_the_reason_the_index_and_the_message_are_these`,
-  `test_ranges.py::test_an_index_counts_from_the_start_of_the_text_in_code_points`). `index` is an
-  `int` for every reason, -1 for `NO_SLASH`.
-- **No pattern has a group, a look, a possessive run or a class of the host's, and none leaves
-  ASCII** (`test_host.py::
+  `test_ranges.py::test_an_index_counts_from_the_start_of_the_text_in_code_points`). `index` is
+  `None` for `NO_SLASH` alone and an `int` for every other reason.
+- **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
+  character beyond `~`, the last printable of ASCII** (`test_host.py::
   test_no_pattern_of_the_library_has_a_group_a_look_or_a_possessive_run_or_leaves_ascii`),
   and the guard finds each form that the fault of CPython 3.11.0 to 3.11.4 is in
   (`::test_the_guard_finds_each_form_that_the_fault_of_cpython_3_11_4_is_in`). A character is judged
@@ -262,6 +268,23 @@ broken.
   `::test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
   `::test_a_parser_is_immutable`). Every option is by keyword
   (`::test_every_option_is_by_keyword`).
+- **Two parsers that admit the same texts are equal**, with one hash, one `repr` and one pickle,
+  whatever order, case, repeats or iterable the names came in, and an option given what unset is
+  is no option (`test_options.py::
+  test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
+- **No method of a `str` subclass is run by an option or a read**: a name of `suffixes` is judged
+  for a `+` as the plain `str` it is (`test_options.py::
+  test_no_method_of_a_str_subclass_in_an_option_is_run`), a text beyond ASCII of more than 256
+  characters is counted without the subclass's `isascii`
+  (`test_media_type.py::test_a_loud_text_beyond_ascii_is_counted_without_a_method_of_its_own`), and
+  `parameter()` folds every capital of ASCII, `A` to `Z`
+  (`::test_a_parameter_is_found_by_each_upper_case_letter_of_ascii`).
+- **Neither class can be subclassed**, and `violation` reads the private fields
+  (`test_options.py::test_neither_class_can_be_subclassed_at_runtime` and
+  `::test_violation_reads_the_fields_and_not_the_properties`).
+- **Nothing keeps the text read or a refusal of it**, by a weak reference to a `str` subclass,
+  with the collector off
+  (`test_media_type.py::test_nothing_keeps_the_text_that_was_read_or_refused`).
 - **The options on the media type are judged after the text, in the order `allow_parameters`,
   `types`, `suffixes`**, a list is a set, and `violation` names the value's option and never a
   length
@@ -291,14 +314,19 @@ These are this port's own choices, in Python's idiom.
   code points. The length of a text is the octets of its UTF-8: a text of ASCII is its length, a
   text that cannot exceed the limit by its size is not counted, and any other is encoded once, with
   `surrogatepass`, so that a lone surrogate counts three.
-- An option is unset where it is `None`, and a 0 is a number. A parser that was given the default
-  is not equal to one that was given nothing.
+- An option is unset where it is `None`, and a 0 is a number. A parser holds its options resolved:
+  each length and `allow_parameters` at its value where unset, and each list folded, without a
+  repeat and sorted. Equality, hash, `repr`, pickle and the properties follow that, so two parsers
+  that admit the same texts are equal (`test_options.py::
+  test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
+- Neither class can be subclassed, at run time: `__init_subclass__` raises `TypeError`, since
+  `@final` binds a type checker alone and a subclass could change what `violation` and `==` read.
+  `violation` reads the private fields.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
-  is its option's name in upper case. **`index` is an `int` for every reason, -1 for `NO_SLASH`**,
-  since `docs/surface.md` proposed `None` and a typed caller would then test every index for a
-  value that thirteen reasons never give.
-- **A refusal by an option holds no media type** and no text, as the Rust's does: a media type holds
-  the text's parameters, so it is as unsafe to log as the text. A caller reads the text with no
+  is its option's name in upper case. **`index` is `int | None`, and `None` for `NO_SLASH`
+  alone**: -1 would be an index in Python, where `text[-1]` is the last character.
+- **A refusal by an option holds no media type** and no text: a media type holds the text's
+  parameters, so it is as unsafe to log as the text. A caller reads the text with no
   option on the media type and asks `parser.violation(media_type)`.
 - `try_parse` answers None for every refusal, and only for a refusal: a wrong type still raises.
   `is_valid` is `try_parse(...) is not None`.

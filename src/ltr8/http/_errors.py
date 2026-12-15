@@ -61,14 +61,14 @@ class MediaTypeSyntaxError(MediaTypeError):
             - ``'DUPLICATE_PARAMETER'``: the parameter that begins at ``index`` is named, without
               ASCII case, as an earlier one is.
         index: Where, as an index of code points into the text passed, and not into the part that
-            ``pos`` and ``endpos`` gave. It is -1 for ``'NO_SLASH'``, which names no position,
-            so that it is an ``int`` for every reason.
+            ``pos`` and ``endpos`` gave. It is None for ``'NO_SLASH'``, which names no position,
+            and an ``int`` for every other reason.
     """
 
     reason: Reason
-    index: int
+    index: int | None
 
-    def __init__(self, message: str, reason: Reason, index: int) -> None:
+    def __init__(self, message: str, reason: Reason, index: int | None) -> None:
         # All three are the exception's args, so that it pickles and copies as any exception does.
         super().__init__(message, reason, index)
         self.reason = reason

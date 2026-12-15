@@ -16,7 +16,7 @@ NAME_REST = ALNUM | set("!#$&-^_.+")
 
 class Refusal(NamedTuple):
     reason: str
-    place: int
+    place: int | None
 
 
 class Read(NamedTuple):
@@ -50,7 +50,7 @@ def media_type(  # noqa: PLR0911, PLR0912, PLR0915 -- one flat pass, plain on pu
     chars = list(text)
     n = len(chars)
     if "/" not in chars:
-        return Refusal("NO_SLASH", -1)
+        return Refusal("NO_SLASH", None)
     slash = chars.index("/")
     sub_end = slash + 1
     while sub_end < n and chars[sub_end] not in (";", " ", "\t"):

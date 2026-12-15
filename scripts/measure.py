@@ -13,11 +13,11 @@ import sys
 import time
 import tracemalloc
 from collections.abc import Callable
+from typing import NamedTuple
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from ltr8.http import (
-    MediaType,
     MediaTypeConstraintError,
     MediaTypeParser,
     MediaTypeSyntaxError,
@@ -25,52 +25,93 @@ from ltr8.http import (
 
 SIZE = 8192
 PARSER = MediaTypeParser(max_length=SIZE)
+# Every character that a parameter name may be made of, once its case is folded: 51 of them,
+# in descending order of their code points.
+NAME_CHARACTERS = sorted(
+    "abcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~", key=ord, reverse=True
+)
+assert len(NAME_CHARACTERS) == 51
 
 
-def _padded(head: str, piece: str, tail: str = "") -> str:
-    """A text of exactly SIZE characters: the head, the piece repeated, and the tail."""
-    count = (SIZE - len(head) - len(tail)) // len(piece)
-    text = head + piece * count + tail
-    return text + "d" * (SIZE - len(text)) if tail == "" and head.endswith("=") else text
-
-
-def _descending() -> str:
-    """The most parameters that the greatest length holds: names of two characters, descending."""
-    alphabet = "zyxwvutsrqponmlkjihgfedcba9876543210"
+def descending(tail: str = "", repeat: str = "") -> str:
+    """
+    The most parameters of distinct names that SIZE octets hold, less the tail: names of two
+    characters from all 51, in descending order, each ``;``, the name, ``=1``. Where ``repeat``
+    is a name, the tail is that name once more.
+    """
+    tail = tail or (f";{repeat}=1" if repeat else "")
     text = "a/b"
-    for first in alphabet:
-        for second in alphabet:
+    for first in NAME_CHARACTERS:
+        for second in NAME_CHARACTERS:
             piece = f";{first}{second}=1"
-            if len(text) + len(piece) > SIZE:
-                return text
+            if len(text) + len(piece) + len(tail) > SIZE:
+                return text + tail
             text += piece
-    return text
+    raise AssertionError("2,601 names fill more than SIZE octets")
 
 
 def _one_character_names() -> str:
-    alphabet = "zyxwvutsrqponmlkjihgfedcba9876543210!#$%&'*+-.^_`|~"
-    text = "a/b" + "".join(f";{c}=1" for c in alphabet)
+    text = "a/b" + "".join(f";{c}=1" for c in NAME_CHARACTERS)
     return text + ";" * (SIZE - len(text))
 
 
-def _texts() -> dict[str, str]:
-    escapes = 'a/b;c="' + "\\\\" * ((SIZE - 8) // 2) + '"'
-    return {
-        "one long value": "a/b;c=" + "d" * (SIZE - 6),
-        "many parameters, names descending": _descending(),
-        "names of one character, then empty parameters": _one_character_names(),
-        "a quoted value that is all escapes": escapes,
-        "empty parameters": "a/b" + ";" * (SIZE - 3),
-        "spaces about the separators": "a/b" + " ; " * ((SIZE - 3) // 3),
-        "names that differ only at their end": "a/b"
-        + "".join(f";{'n' * 30}{n:04d}=1" for n in range(SIZE // 40)),
-        "a quoted value never closed": 'a/b;c="' + "d" * (SIZE - 7),
-        "a quoted value, a fault last": 'a/b;c="' + "d" * (SIZE - 9) + '\x01"',
-        "many parameters, a fault last": _descending() + ';z="\x01"',
-        "a repeated name, last": "a/b;"
-        + ";".join(f"n{n:03d}=1" for n in range(600))[: SIZE - 20]
-        + ";n000=1",
-    }
+class Row(NamedTuple):
+    """A text, what the parser answers to it and how many octets it has, as the README states."""
+
+    label: str
+    text: str
+    result: str
+    octets: int
+
+
+def _row(label: str, text: str, result: str = "read") -> Row:
+    return Row(label, text, result, len(text) if text.isascii() else len(text.encode()))
+
+
+def rows() -> list[Row]:
+    """The texts of the README's two tables, by the label of the row."""
+    short = "text/html; charset=utf-8"
+    return [
+        _row("A short media type, `text/html; charset=utf-8`", short),
+        _row("One long value", "a/b;c=" + "d" * (SIZE - 6)),
+        _row("8,189 empty parameters, `;` repeated", "a/b" + ";" * (SIZE - 3)),
+        _row("Names of one character and then `;` repeated", _one_character_names()),
+        _row("`a/b` and ` ; ` repeated", "a/b" + " ; " * ((SIZE - 3) // 3)),
+        _row(
+            "A quoted value of `\\ab` repeated, all escapes",
+            'a/b;c="' + "\\ab" * ((SIZE - 8) // 3) + '"',
+        ),
+        _row("1,637 parameters, names of two characters, descending", descending()),
+        _row(
+            "204 names of 34 characters that differ only at their end",
+            "a/b" + "".join(f";{'n' * 30}{n:04d}=1" for n in range(SIZE // 40)),
+        ),
+        _row(
+            "A quoted value never closed",
+            'a/b;c="' + "d" * (SIZE - 7),
+            "UNCLOSED_QUOTE at 6",
+        ),
+        _row(
+            "A quoted value, a character that it may not hold last",
+            'a/b;c="' + "d" * (SIZE - 9) + '\x01"',
+            f"QUOTED_CHARACTER at {SIZE - 2}",
+        ),
+        _row(
+            "The same after 1,636 parameters",
+            descending(tail=';z="\x01"'),
+            "QUOTED_CHARACTER at 8187",
+        ),
+        _row(
+            "A name repeated last, after 1,636 parameters",
+            descending(repeat="~~"),
+            "DUPLICATE_PARAMETER at 8184",
+        ),
+        _row(
+            "A text of 100 million characters, refused for its length",
+            "a" * 100_000_000,
+            "MAX_LENGTH",
+        ),
+    ]
 
 
 def _time(read: Callable[[str], object], text: str) -> float:
@@ -107,24 +148,18 @@ def _result(text: str) -> str:
 
 def main() -> None:
     print(sys.version.split()[0])
-    print(f"{'text':52} {'octets':>6} {'result':22} {'time':>9} {'peak':>8}")
-    for name, text in _texts().items():
-        result = _result(text)
-        octets = len(text.encode())
-        micros = _time(PARSER.try_parse, text) * 1e6
-        peak = _peak(PARSER.parse, text)
-        print(f"{name:52} {octets:6} {result:22} {micros:7.0f} us {peak:8}")
-    huge = "a" * 100_000_000
-    result = _result(huge)
-    print(
-        f"{'a text of 100 million characters':52} {len(huge):6} {result:22} "
-        f"{_time(PARSER.try_parse, huge) * 1e6:7.1f} us {_peak(PARSER.parse, huge):8}"
-    )
-    short = "text/html; charset=utf-8"
-    print(
-        f"{'a short media type':52} {len(short):6} {'read':22} "
-        f"{_time(MediaType.parse, short) * 1e6:7.1f} us {_peak(MediaType.parse, short):8}"
-    )
+    print(f"{'text':56} {'octets':>6} {'result':28} {'time':>9} {'peak':>8} {'x octets':>8}")
+    for row in rows():
+        # What the README says of each text is checked before it is timed.
+        assert len(row.text) == row.octets, row.label
+        result = _result(row.text)
+        assert result == row.result, (row.label, result)
+        micros = _time(PARSER.try_parse, row.text) * 1e6
+        peak = _peak(PARSER.parse, row.text)
+        print(
+            f"{row.label[:56]:56} {row.octets:6} {result:28} {micros:7.1f} us {peak:8} "
+            f"{peak / row.octets:8.1f}"
+        )
 
 
 if __name__ == "__main__":

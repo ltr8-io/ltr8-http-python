@@ -36,23 +36,26 @@ class MediaType:
     length but by what a parser is given.
     """
 
-    __slots__ = ("_items", "_parameters", "_subtype", "_type")
+    __slots__ = ("_parameters", "_subtype", "_type")
 
     _type: str
     _subtype: str
-    _items: tuple[tuple[str, str], ...]
     _parameters: Mapping[str, str]
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        # ``@final`` binds a type checker alone. A subclass could override what ``violation`` and
+        # ``__eq__`` read, or make a value with a ``__new__`` of its own that no read made.
+        raise TypeError("a MediaType cannot be subclassed")
 
     def __new__(cls, *args: object, **kwargs: object) -> Self:
         raise TypeError("a MediaType is made by a read: MediaType.parse reads a text")
 
     @classmethod
-    def _of(cls, type_: str, subtype: str, items: tuple[tuple[str, str], ...]) -> Self:
+    def _of(cls, type_: str, subtype: str, parameters: dict[str, str]) -> Self:
         media_type = object.__new__(cls)
         object.__setattr__(media_type, "_type", type_)
         object.__setattr__(media_type, "_subtype", subtype)
-        object.__setattr__(media_type, "_items", items)
-        object.__setattr__(media_type, "_parameters", MappingProxyType(dict(items)))
+        object.__setattr__(media_type, "_parameters", MappingProxyType(parameters))
         return media_type
 
     @classmethod
@@ -149,7 +152,9 @@ class MediaType:
         of its name, ``;``, the name, ``=`` and the value, a token where it is a non-empty run of
         token characters and otherwise a quoted string, with no whitespace.
         """
-        parameters = "".join(f";{name}={_written(value)}" for name, value in self._items)
+        parameters = "".join(
+            f";{name}={_written(value)}" for name, value in self._parameters.items()
+        )
         return f"{self._type}/{self._subtype}{parameters}"
 
     def __repr__(self) -> str:
@@ -158,14 +163,14 @@ class MediaType:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, MediaType):
             return NotImplemented
-        return (self._type, self._subtype, self._items) == (
+        return (self._type, self._subtype, self._parameters) == (
             other._type,
             other._subtype,
-            other._items,
+            other._parameters,
         )
 
     def __hash__(self) -> int:
-        return hash((MediaType, self._type, self._subtype, self._items))
+        return hash((MediaType, self._type, self._subtype, tuple(self._parameters.items())))
 
     def __setattr__(self, name: str, value: object) -> None:
         raise AttributeError("a MediaType does not change")
@@ -220,27 +225,30 @@ def _names(option: str, given: object) -> tuple[str, ...] | None:
         )
     if not isinstance(given, Iterable):
         raise TypeError(f"{option} must be an iterable of str, not {type(given).__name__}")
-    names = []
+    names: set[str] = set()
     for position, name in enumerate(given):
         if not isinstance(name, str):
             raise TypeError(f"{option}[{position}] must be a str, not {type(name).__name__}")
-        if not is_name(name):
+        # A plain str first, so that no method of a subclass is run and none is held.
+        plain = str.__getitem__(name, slice(None))
+        if not is_name(plain):
             raise ValueError(f"{option}[{position}] is not a restricted-name")
-        if option == "suffixes" and "+" in name:
+        if option == "suffixes" and "+" in plain:
             raise ValueError(f"{option}[{position}] holds a '+'")
-        # A plain str, so that a subclass is held as itself nowhere.
-        names.append(str.__getitem__(name, slice(None)))
+        # A name is ASCII, judged above, so that its lower case is ASCII's.
+        names.add(str.lower(plain))
     if not names:
         raise ValueError(f"{option} is empty, and admits nothing")
-    return tuple(names)
+    return tuple(sorted(names))
 
 
 @final
 class MediaTypeParser:
     """
     Reads a media type as ``MediaType.parse`` does, with options. It is immutable, so it may be
-    shared between threads, and two of the same options are equal. Every option is by keyword and
-    is unset where it is None.
+    shared between threads. Two parsers that admit the same texts are equal, whatever they were
+    given: ``types=["B", "a", "a"]`` and ``types=("a", "b")`` make one parser, and so do
+    ``max_length=1024`` and none. Every option is by keyword and is unset where it is None.
 
     ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with
@@ -250,6 +258,11 @@ class MediaTypeParser:
     no parameter, ``types`` one whose type is one of the names, and ``suffixes`` one whose subtype
     is one of the names or ends in ``+`` and one. The names are compared without ASCII case, and a
     list is a set.
+
+    The properties answer the options as they are held: ``max_length``, ``min_length`` and
+    ``allow_parameters`` at their values where they were not set (1,024, 0 and True), and
+    ``types`` and ``suffixes`` as a tuple of the names in lower case, without a repeat, in
+    ascending order, or None where they were not set.
 
     The options are refused where ``types`` or ``suffixes`` is empty, where ``min_length`` is below
     0, where ``max_length`` is 0, below 0 or above 8,192, where ``min_length`` is above the
@@ -268,23 +281,19 @@ class MediaTypeParser:
         ValueError: if the options admit nothing.
     """
 
-    __slots__ = (
-        "_allow",
-        "_least",
-        "_most",
-        "_suffix_set",
-        "_suffixes",
-        "_type_set",
-        "_types",
-    )
+    __slots__ = ("_allow", "_least", "_most", "_suffix_set", "_suffixes", "_type_set", "_types")
 
-    _most: int | None
-    _least: int | None
-    _allow: bool | None
+    _most: int
+    _least: int
+    _allow: bool
     _types: tuple[str, ...] | None
     _suffixes: tuple[str, ...] | None
     _type_set: frozenset[str] | None
     _suffix_set: frozenset[str] | None
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        # See ``MediaType``: ``violation`` and ``__eq__`` read this class's own fields.
+        raise TypeError("a MediaTypeParser cannot be subclassed")
 
     def __init__(
         self,
@@ -309,38 +318,38 @@ class MediaTypeParser:
         held_types = _names("types", types)
         held_suffixes = _names("suffixes", suffixes)
         _set = object.__setattr__
-        _set(self, "_most", most)
-        _set(self, "_least", least)
-        _set(self, "_allow", allow_parameters)
+        _set(self, "_most", ceiling)
+        _set(self, "_least", 0 if least is None else least)
+        # ``bool.__bool__`` is not asked of a subclass: ``bool`` has none.
+        _set(self, "_allow", True if allow_parameters is None else bool(allow_parameters))
         _set(self, "_types", held_types)
         _set(self, "_suffixes", held_suffixes)
-        # Names are ASCII, judged above, so that lower case is ASCII's.
-        _set(self, "_type_set", _folded(held_types))
-        _set(self, "_suffix_set", _folded(held_suffixes))
+        _set(self, "_type_set", None if held_types is None else frozenset(held_types))
+        _set(self, "_suffix_set", None if held_suffixes is None else frozenset(held_suffixes))
 
     @property
-    def max_length(self) -> int | None:
-        """The most octets of UTF-8 that was set, or None: then it is the default maximum."""
+    def max_length(self) -> int:
+        """The most octets of UTF-8 that the parser admits: 1,024 where none was set."""
         return self._most
 
     @property
-    def min_length(self) -> int | None:
-        """The fewest octets of UTF-8 that was set, or None where none is."""
+    def min_length(self) -> int:
+        """The fewest octets of UTF-8 that the parser admits: 0 where none was set."""
         return self._least
 
     @property
-    def allow_parameters(self) -> bool | None:
-        """False where only a media type with no parameter is admitted, or None where unset."""
+    def allow_parameters(self) -> bool:
+        """False where only a media type with no parameter is admitted, and True otherwise."""
         return self._allow
 
     @property
     def types(self) -> tuple[str, ...] | None:
-        """The type names that were set, as they were given, or None."""
+        """The type names admitted, in lower case, without a repeat, ascending, or None."""
         return self._types
 
     @property
     def suffixes(self) -> tuple[str, ...] | None:
-        """The suffix names that were set, as they were given, or None."""
+        """The suffix names admitted, in lower case, without a repeat, ascending, or None."""
         return self._suffixes
 
     def parse(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> MediaType:
@@ -352,7 +361,7 @@ class MediaTypeParser:
             MediaTypeConstraintError: if its length or its media type is one the options refuse.
             TypeError: if the text is not a ``str`` or an index is no ``int``.
         """
-        media_type = MediaType._of(*read(text, self._limits(), pos, endpos))
+        media_type = MediaType._of(*read(text, Limits(self._least, self._most), pos, endpos))
         broken = self.violation(media_type)
         if broken is not None:
             raise _refusal(broken)
@@ -380,11 +389,11 @@ class MediaTypeParser:
         """
         if not isinstance(media_type, MediaType):
             raise TypeError(f"a MediaType is wanted, not a {type(media_type).__name__}")
-        if self._allow is False and media_type.parameters:
+        if not self._allow and media_type._parameters:
             return "ALLOW_PARAMETERS"
-        if self._type_set is not None and media_type.type not in self._type_set:
+        if self._type_set is not None and media_type._type not in self._type_set:
             return "TYPES"
-        if self._suffix_set is not None and not self._suffixed(media_type.subtype):
+        if self._suffix_set is not None and not self._suffixed(media_type._subtype):
             return "SUFFIXES"
         return None
 
@@ -395,29 +404,34 @@ class MediaTypeParser:
         plus = subtype.rfind("+")
         return plus >= 0 and subtype[plus + 1 :] in names
 
-    def _limits(self) -> Limits:
-        return Limits(
-            0 if self._least is None else self._least,
-            MAX_LENGTH if self._most is None else self._most,
-        )
-
     def _given(self) -> dict[str, Any]:
-        given = {
+        """The options that are not what unset is, which make this parser when given."""
+        given: dict[str, Any] = {
             "max_length": self._most,
             "min_length": self._least,
             "allow_parameters": self._allow,
             "types": self._types,
             "suffixes": self._suffixes,
         }
-        return {name: option for name, option in given.items() if option is not None}
+        unset: dict[str, Any] = {
+            "max_length": MAX_LENGTH,
+            "min_length": 0,
+            "allow_parameters": True,
+            "types": None,
+            "suffixes": None,
+        }
+        return {name: option for name, option in given.items() if option != unset[name]}
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, MediaTypeParser):
             return NotImplemented
-        return self._given() == other._given()
+        return self._key() == other._key()
+
+    def _key(self) -> tuple[object, ...]:
+        return (self._most, self._least, self._allow, self._types, self._suffixes)
 
     def __hash__(self) -> int:
-        return hash((MediaTypeParser, *self._given().items()))
+        return hash((MediaTypeParser, *self._key()))
 
     def __repr__(self) -> str:
         options = ", ".join(f"{name}={option!r}" for name, option in self._given().items())
@@ -431,10 +445,6 @@ class MediaTypeParser:
 
     def __reduce__(self) -> tuple[Any, ...]:
         return partial(MediaTypeParser, **self._given()), ()
-
-
-def _folded(names: tuple[str, ...] | None) -> frozenset[str] | None:
-    return None if names is None else frozenset(str.lower(name) for name in names)
 
 
 _REFUSALS: dict[str, str] = {

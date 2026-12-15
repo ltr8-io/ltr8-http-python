@@ -63,7 +63,10 @@ MediaType.try_parse("text/*")  # None
 MediaType.is_valid("text/plain;")  # True
 ```
 
-A parser takes options. They are all by keyword, and each is unset where it is `None`:
+A parser takes options. They are all by keyword, and each is unset where it is `None`. Two parsers
+that admit the same texts are equal, whatever they were given, and the properties answer the options
+as they are held: the lengths and `allow_parameters` at their values where they were unset, and
+the names of `types` and `suffixes` in lower case, without a repeat, in ascending order:
 
 ```python
 from ltr8.http import MediaTypeConstraintError, MediaTypeParser
@@ -144,37 +147,48 @@ maximum, set or by default, and where `types` or `suffixes` is empty or names wh
 
 ## What a read costs
 
-Measured by `scripts/measure.py`, on one machine that was not idle, so each figure is good to about
-a fifth: the best of five runs of the call alone, its answer, its reason and its index checked
-before the clock starts. The memory is the most that `tracemalloc` saw allocated beyond the text
-given. Python 3.11 is 3.11.18. No test of the library holds a clock.
+Measured by `scripts/measure.py`, on one machine that was not idle, so each time is good to about
+a fifth: the best of five runs of the call alone, its answer, its reason, its index and its octets
+checked before the clock starts. The memory is the most that `tracemalloc` saw allocated beyond the
+text given. Python 3.11 is 3.11.18, and the 3.15 is 3.15.3. No test of the library holds a clock,
+and `tests/test_costs.py` holds each figure of memory to its row, within 5% or 0.3 KB, on the
+Python it runs on.
 
-| One read, 8,192 octets unless it says | Python 3.11 | Python 3.15 | Memory (3.11) |
-| --- | ---: | ---: | ---: |
-| A short media type, `text/html; charset=utf-8` | 2.8 us | 2.7 us | 1.8 KB |
-| One long value | 11 us | 10 us | 10 KB |
-| 8,189 empty parameters, `;` repeated | 2.9 ms | 2.7 ms | 1.8 KB |
-| Names of one character and then `;` repeated | 2.8 ms | 2.7 ms | 9 KB |
-| `a/b` and ` ; ` repeated | 0.97 ms | 0.94 ms | 1.8 KB |
-| A quoted value of `\\` repeated, all escapes | 1.5 ms | 1.6 ms | 38 KB |
-| 1,296 parameters, names of two characters, descending (6,483 octets) | 1.3 ms | 1.3 ms | 189 KB |
-| 204 names of 34 characters that differ only at their end (7,551 octets) | 0.22 ms | 0.22 ms | 41 KB |
-| A text of 100 million characters, refused for its length | 1.0 us | 0.9 us | 1.9 KB |
+| One read | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.12 to 3.15 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A short media type, `text/html; charset=utf-8` | 24 | 3.4 us | 3.0 us | 2.2 KB | 2.1 KB |
+| One long value | 8,192 | 12 us | 10 us | 10.4 KB | 10.3 KB |
+| 8,189 empty parameters, `;` repeated | 8,192 | 2.9 ms | 2.7 ms | 2.0 KB | 1.9 KB |
+| Names of one character and then `;` repeated | 8,192 | 2.9 ms | 2.7 ms | 8.1 KB | 7.5 KB |
+| `a/b` and ` ; ` repeated | 8,190 | 0.99 ms | 0.92 ms | 2.0 KB | 1.9 KB |
+| A quoted value of `\ab` repeated, all escapes | 8,192 | 1.2 ms | 1.1 ms | 169 KB | 147 KB |
+| 1,637 parameters, names of two characters, descending | 8,188 | 1.7 ms | 1.7 ms | 228 KB | 215 KB |
+| 204 names of 34 characters that differ only at their end | 7,551 | 0.22 ms | 0.23 ms | 36 KB | 34.5 KB |
+| A text of 100 million characters, refused for its length | 100,000,000 | 1.0 us | 1.1 us | 2.1 KB | 2.3 KB |
 
-| The dearest refusal of each kind | Python 3.11 | Python 3.15 | Memory (3.11) |
-| --- | ---: | ---: | ---: |
-| A quoted value never closed | 10 us | 9 us | 2.5 KB |
-| A quoted value, a character that it may not hold last | 10 us | 9 us | 2.5 KB |
-| The same after 1,296 parameters (6,489 octets) | 1.3 ms | 1.3 ms | 95 KB |
-| A name repeated after about 600 parameters, last (4,210 octets) | 0.58 ms | 0.60 ms | 47 KB |
+| The dearest refusals | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.12 to 3.15 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A quoted value never closed | 8,192 | 10 us | 10 us | 2.8 KB | 3.0 KB |
+| A quoted value, a character that it may not hold last | 8,192 | 11 us | 10 us | 2.8 KB | 3.0 KB |
+| The same after 1,636 parameters | 8,189 | 1.7 ms | 1.6 ms | 149 KB | 138 KB |
+| A name repeated last, after 1,636 parameters | 8,188 | 1.6 ms | 1.6 ms | 149 KB | 138 KB |
+
+The 1,637 parameters are the most that distinct names hold: the 51 characters that a name may be
+made of once its case is folded (the letters, the digits and ``!#$%&'*+-.^_`|~``) make 2,601 names
+of two characters, and `;ab=1` is five octets. The two dearest refusals have a fault after the
+last of 1,636, which the read has to keep until then, and the repeat of the first name. A refusal
+holds what the read of the text before its fault holds, and nothing of the text.
 
 - **The worst time is a text of empty parameters**, 0.35 us for each octet: the loop over the
   parameters takes a step for each, and each step reads a run in C. The time is linear in the
   length, and nothing a caller gives makes it more: at the greatest length it is 3 ms. A refusal
   costs what the read of the text before its fault does, and so is no dearer than a read.
-- **The worst memory is 29 times the octets**, for the most parameters that the greatest length can
-  hold with distinct names: each is an entry of a dictionary, of a sorted list and a string. A
-  quoted value that is all escapes holds 4.6 times its octets, and a long value 1.2 times.
+- **The worst memory is 28 times the octets** on Python 3.11 and 26 times on 3.12 and later, for
+  the most parameters that the greatest length can hold with distinct names: each is an entry of a
+  dictionary and a string, and the read holds a second dictionary, of the names in order, until it
+  is done. What a media type of them keeps is 136 KB on 3.11 and 124 KB on 3.15, 17 times its
+  octets. A quoted value that is all escapes holds 21 times its octets on 3.11 and 18 times on
+  3.12 and later, and a long value 1.3 times.
 - **A repeated name is found by a dictionary of the names folded**, so that it costs no more than
   the length of the text, whatever order the names are in.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
@@ -211,9 +225,9 @@ given. Python 3.11 is 3.11.18. No test of the library holds a clock.
   project's: RFC 9110 chooses none. It is never longer than the text read.
 - **The suffix** is the text after the last `+` of the subtype, which is empty where the subtype
   ends in `+`, and `None` where it holds none.
-- **A refusal has an index that is an `int`**, counting code points from the start of the text
-  passed. The reason `NO_SLASH` names no position, and its index is -1, so that a caller who prints
-  or compares an index tests no `None`.
+- **A refusal's index counts code points** from the start of the text passed. The reason
+  `NO_SLASH` names no position, and its index is `None`: -1 would be an index in Python, where
+  `text[-1]` is the last character. Each other reason has an `int`.
 - **A `MediaTypeConstraintError` holds neither the text nor the media type.** It names the option.
   A caller who wants the media type that an option refused reads the text with a parser that has
   no option on the media type, and asks `parser.violation(media_type)` which option it breaks.
@@ -233,8 +247,10 @@ refuses or notes as faulty what they admit. Each claim is run by `tests/test_hos
 Python of the build:
 
 - It takes a character beyond ASCII in a name, a media range (`*/*`), a name of more than 127
-  characters, a name repeated and whitespace at the end, and it reads `text /plain` as `text/plain`
-  and a text with no `/` as `text/plain`.
+  characters and whitespace at the end, and it reads `text /plain` as `text/plain`.
+- It reads a text with no `/` as `text/plain`, and notes a defect that a caller may not look for.
+- A name repeated gives no refusal. Of the same case it keeps the first value and notes a defect;
+  of two cases (`a=b;A=c`) it keeps the last and notes none.
 - It notes a defect on an empty parameter, `text/html;;a=b`, which RFC 9110 admits.
 - It leaves the value of `charset` as written, and gives no reason or index for a refusal.
 
@@ -288,8 +304,7 @@ to 3.1 and the start of 4.1, and from no other port's code. The errata that the 
 for RFC 9110 that touch these sections are 7419 (section 8.3.2 names `Accept-Charset` and not
 `Accept-Encoding`) and 7138 (a worked example of `Accept` in section 12.5.1); neither changes an
 answer. RFC 6838 has none, and RFC 6839 has one, 4367, rejected, of the encoding considerations of
-`+json`. Like every
-port of the project, it knows nothing of TSON and is useful without it.
+`+json`. Like every port of the project, it knows nothing of TSON and is useful without it.
 
 ## Licence
 

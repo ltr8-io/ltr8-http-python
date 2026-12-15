@@ -35,7 +35,7 @@ _OWS = re.compile(r"[ \t]*")
 _QDTEXT = re.compile(r"[\t \x21\x23-\x5b\x5d-\x7e]*")
 _PAIRED = re.compile(r"[\t \x21-\x7e]")
 
-_Parts = tuple[str, str, tuple[tuple[str, str], ...]]
+_Parts = tuple[str, str, dict[str, str]]
 
 
 class Limits(NamedTuple):
@@ -64,7 +64,7 @@ def read(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> 
     _judge_length(text, start, end, limits)
     slash = str.find(text, "/", start, end)
     if slash < 0:
-        raise _syntax("NO_SLASH", -1)
+        raise _syntax("NO_SLASH", None)
     sub = slash + 1
     sub_end = _end_of_subtype(text, sub, end)
     # A range is a media range before its characters are judged: ``*`` is no character of a name.
@@ -78,7 +78,7 @@ def read(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> 
     return (
         _lower(text, start, slash),
         _lower(text, sub, sub_end),
-        tuple(sorted(parameters.items())),
+        {name: parameters[name] for name in sorted(parameters)},
     )
 
 
@@ -200,7 +200,7 @@ def _judge_length(text: str, start: int, end: int, limits: Limits) -> None:
         raise _constraint("MAX_LENGTH", limits.most)
 
 
-def _syntax(reason: Reason, at: int) -> MediaTypeSyntaxError:
+def _syntax(reason: Reason, at: int | None) -> MediaTypeSyntaxError:
     # Raised where it is made and held by no name, so that the error, its traceback and the frame
     # are no cycle that waits for the collector.
     return MediaTypeSyntaxError(_MESSAGES[reason].format(at), reason, at)

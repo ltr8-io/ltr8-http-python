@@ -293,7 +293,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
 def _expected(case: Case, start: int) -> tuple[object, ...]:
     match case.outcome:
         case Refused(reason, index):
-            return ("refused", reason, -1 if index is None else index + start)
+            return ("refused", reason, None if index is None else index + start)
         case Broken(constraint):
             # The suite names the option as the port takes it, and the port names it as a reason is.
             return ("broken", constraint.upper())

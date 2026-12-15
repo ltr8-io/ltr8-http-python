@@ -5,6 +5,7 @@ import enum
 import pickle
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -28,9 +29,9 @@ def _constraint(parser: MediaTypeParser, text: str) -> str | None:
 
 def test_a_parser_of_no_option_reads_as_the_plain_read_does() -> None:
     parser = MediaTypeParser()
-    assert parser.max_length is None
-    assert parser.min_length is None
-    assert parser.allow_parameters is None
+    assert parser.max_length == 1024
+    assert parser.min_length == 0
+    assert parser.allow_parameters is True
     assert parser.types is None
     assert parser.suffixes is None
     assert parser.parse("a/b;c=d") == MediaType.parse("a/b;c=d")
@@ -202,22 +203,22 @@ def test_a_parser_holds_plain_values_and_not_the_callers_objects() -> None:
     parser = MediaTypeParser(types=names)
     names.append("zz")
     names[0] = "other"
-    assert parser.types == ("text", "image")
+    assert parser.types == ("image", "text")
     assert parser.types is not None
     assert all(type(name) is str for name in parser.types)
     assert _constraint(parser, "text/x") is None
     assert _constraint(parser, "zz/x") == "TYPES"
     assert _constraint(parser, "other/x") == "TYPES"
-    assert repr(parser) == "MediaTypeParser(types=('text', 'image'))"
+    assert repr(parser) == "MediaTypeParser(types=('image', 'text'))"
 
     # Any iterable but a str, and once.
     def generated() -> Iterator[str]:
         yield "text"
         yield "json"
 
-    assert MediaTypeParser(types=generated()).types == ("text", "json")
+    assert MediaTypeParser(types=generated()).types == ("json", "text")
     assert MediaTypeParser(suffixes={"json"}).suffixes == ("json",)
-    assert MediaTypeParser(types=("a", "A")).types == ("a", "A")
+    assert MediaTypeParser(types=("a", "A")).types == ("a",)
 
 
 def test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole() -> None:
@@ -239,12 +240,15 @@ def test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole() -
         assert other == made[0]
         assert hash(other) == hash(made[0])
         assert repr(other) == repr(made[0])
-    # Each option counts, and one given the default is not one given nothing.
+    # Each option counts, and one given what unset is is no option.
     base = MediaTypeParser()
+    for same in ({"max_length": 1024}, {"min_length": 0}, {"allow_parameters": True}):
+        assert MediaTypeParser(**same) == base
+        assert hash(MediaTypeParser(**same)) == hash(base)
+        assert repr(MediaTypeParser(**same)) == "MediaTypeParser()"
     for other_options in (
-        {"max_length": 1024},
-        {"min_length": 0},
-        {"allow_parameters": True},
+        {"max_length": 1023},
+        {"min_length": 1},
         {"allow_parameters": False},
         {"types": ["a"]},
         {"suffixes": ["a"]},
@@ -252,6 +256,22 @@ def test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole() -
         assert MediaTypeParser(**other_options) != base
     assert MediaTypeParser(types=["a"]) != MediaTypeParser(suffixes=["a"])
     assert MediaTypeParser(types=["a"]) != MediaTypeParser(types=["b"])
+    # Parsers that admit the same texts are equal, with one hash and one repr and one pickle.
+    same_names = [
+        MediaTypeParser(types=["a", "b"]),
+        MediaTypeParser(types=["b", "a"]),
+        MediaTypeParser(types=["B", "A", "a", "b"]),
+        MediaTypeParser(types={"b", "a"}),
+        MediaTypeParser(types=frozenset({"a", "B"})),
+        MediaTypeParser(types=iter(["b", "a", "a"])),
+    ]
+    for other in same_names:
+        assert other == same_names[0]
+        assert hash(other) == hash(same_names[0])
+        assert repr(other) == repr(same_names[0]) == "MediaTypeParser(types=('a', 'b'))"
+        assert pickle.dumps(other) == pickle.dumps(same_names[0])
+    assert MediaTypeParser(suffixes=["A"]) == MediaTypeParser(suffixes=["a", "a"])
+    assert MediaTypeParser(max_length=50, min_length=2).max_length == 50
     assert MediaTypeParser(max_length=5) != MediaTypeParser(min_length=5)
     assert MediaTypeParser() != "parser"
 
@@ -271,3 +291,46 @@ def test_a_parser_is_shared_between_reads_that_do_not_disturb_one_another() -> N
     results = [parser.try_parse(text) for text in ("a/b", "c/d", "a/b;x=1", "a/b;x", "a/b")]
     assert [r is not None for r in results] == [True, False, True, False, True]
     assert results[0] == results[4]
+
+
+def test_no_method_of_a_str_subclass_in_an_option_is_run() -> None:
+    def fail(*arguments: object) -> Any:
+        raise AssertionError("a method of the subclass was run")
+
+    methods = dict.fromkeys(
+        ("__contains__", "__eq__", "__hash__", "lower", "__getitem__", "__iter__"), fail
+    )
+    loud = type("Loud", (str,), methods)
+    # A "+" is found in the plain str, and a name that is no restricted-name is refused as one.
+    with pytest.raises(ValueError, match=r"^suffixes\[0\] holds a '\+'$"):
+        MediaTypeParser(suffixes=[loud("a+b")])
+    with pytest.raises(ValueError, match=r"^types\[0\] is not a restricted-name$"):
+        MediaTypeParser(types=[loud("a/b")])
+    parser = MediaTypeParser(types=[loud("Text")], suffixes=[loud("JSON")])
+    assert parser.types == ("text",)
+    assert parser.suffixes == ("json",)
+    assert type(parser.types[0]) is str
+    assert parser.is_valid("text/a+json")
+
+
+def test_neither_class_can_be_subclassed_at_runtime() -> None:
+    # ``@final`` binds a type checker alone: a subclass of either would override what ``violation``
+    # and ``==`` read, or make a media type with a ``__new__`` that no read made.
+    with pytest.raises(TypeError, match=r"^a MediaType cannot be subclassed$"):
+        type("Sub", (MediaType,), {})
+    with pytest.raises(TypeError, match=r"^a MediaTypeParser cannot be subclassed$"):
+        type("Sub", (MediaTypeParser,), {})
+    with pytest.raises(TypeError, match="cannot be subclassed"):
+        type("Sub", (MediaType,), {"type": "x", "__new__": object.__new__})
+
+
+def test_violation_reads_the_fields_and_not_the_properties() -> None:
+    parser = MediaTypeParser(allow_parameters=False, types=["text"], suffixes=["json"])
+    media_type = MediaType.parse("text/a+json;b=c")
+    assert parser.violation(media_type) == "ALLOW_PARAMETERS"
+    with patch.object(MediaType, "parameters", property(lambda self: {})):
+        assert parser.violation(media_type) == "ALLOW_PARAMETERS"
+    with patch.object(MediaType, "type", property(lambda self: "image")):
+        assert MediaTypeParser(types=["image"]).violation(media_type) == "TYPES"
+    with patch.object(MediaType, "subtype", property(lambda self: "x+xml")):
+        assert MediaTypeParser(suffixes=["xml"]).violation(media_type) == "SUFFIXES"

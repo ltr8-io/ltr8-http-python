@@ -15,6 +15,9 @@ from ltr8.http import (
 )
 from ltr8.http._length import is_longer_than, is_shorter_than
 from tests import LONE
+from tests.test_costs import MEASURE
+
+descending = MEASURE.descending
 
 
 def _verdict(read: Any, text: str, *arguments: Any) -> str:
@@ -156,13 +159,8 @@ def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() 
 MEMORY = {
     "one long value": "a/b;c=" + "d" * 8186,
     "empty parameters": "a/b" + ";" * 8189,
-    "a quoted value that is all escapes": 'a/b;c="' + "\\\\" * 4092 + '"',
-    "many names, descending": "a/b"
-    + "".join(
-        f";{a}{b}=1"
-        for a in "zyxwvutsrqponmlkjihgfedcba9876543210"
-        for b in "zyxwvutsrqponmlkjihgfedcba9876543210"
-    ),
+    "a quoted value that is all escapes": 'a/b;c="' + "\\ab" * 2728 + '"',
+    "many names, descending": descending(),
     "names of one character": "a/b" + "".join(f";{c}=1" for c in "zyxwvutsrqponm") + ";" * 8100,
     "spaces about the separators": "a/b" + " ; " * 2729,
     "a fault last": "a/b;c=" + "d" * 8000 + ";e=\x01",
@@ -181,9 +179,10 @@ def test_a_read_holds_a_small_multiple_of_the_octets_of_its_text(name: str) -> N
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    # The worst of them, 1,296 parameters of names of two characters in descending order, holds 29
-    # times its octets: a dictionary, a sorted list and a string for each.
-    assert peak <= 32 * len(text), (name, peak)
+    # The worst of them, 1,637 parameters of names of two characters in descending order, holds 28
+    # times its octets: a dictionary and a string for each, and a second dictionary until the read
+    # is done. ``tests/test_costs.py`` holds each figure that the README states.
+    assert peak <= 30 * len(text), (name, peak)
 
 
 def test_a_part_of_a_larger_text_is_counted_by_its_own_length() -> None:
