@@ -13,8 +13,7 @@ from ltr8.http import (
     MediaTypeParser,
     MediaTypeSyntaxError,
 )
-from ltr8.http._length import is_longer_than, is_shorter_than
-from tests import LONE
+from tests import LONE, LONE_LOW
 from tests.test_costs import MEASURE
 
 descending = MEASURE.descending
@@ -30,12 +29,12 @@ def _verdict(read: Any, text: str, *arguments: Any) -> str:
     return "read"
 
 
-def _text(octets: int) -> str:
-    """A media type of exactly this many octets, a long value in its last parameter."""
-    return "a/b;c=" + "d" * (octets - 6)
+def _text(points: int) -> str:
+    """A media type of exactly this many code points, a long value in its last parameter."""
+    return "a/b;c=" + "d" * (points - 6)
 
 
-def test_the_default_admits_1024_octets_and_refuses_one_more() -> None:
+def test_the_default_admits_1024_code_points_and_refuses_one_more() -> None:
     for read in (MediaType.parse, MediaTypeParser().parse):
         assert _verdict(read, _text(1023)) == "read"
         assert _verdict(read, _text(1024)) == "read"
@@ -44,25 +43,40 @@ def test_the_default_admits_1024_octets_and_refuses_one_more() -> None:
     assert MediaType.is_valid(_text(1025)) is False
 
 
-@pytest.mark.parametrize("width", [2, 3, 4])
-def test_a_text_is_counted_in_the_octets_of_its_utf_8(width: int) -> None:
-    character = {2: "\U000000e9", 3: "\U000020ac", 4: "\U0001f600"}[width]
-    # A quoted value holds none beyond ASCII: a text of 1,024 octets is refused for its character,
-    # and one of 1,025 for its length.
+@pytest.mark.parametrize("width", [1, 2, 3, 4])
+def test_a_text_is_counted_in_code_points_whatever_the_octets_of_its_characters(width: int) -> None:
+    character = {1: "~", 2: "\U000000e9", 3: "\U000020ac", 4: "\U0001f600"}[width]
+    # A quoted value holds none beyond ASCII: a text of 1,024 code points is refused for its
+    # character, and one of 1,025 for its length, however many octets each character is.
     head = 'a/b;c="'
-    fits = head + character * ((1024 - len(head)) // width) + "a" * ((1024 - len(head)) % width)
-    assert len(fits.encode()) == 1024
-    assert _verdict(MediaType.parse, fits) == "QUOTED_CHARACTER"
+    fits = head + character * (1024 - len(head))
+    assert len(fits) == 1024
+    # The value is not closed, which is its own fault for a character of ASCII.
+    verdict = "UNCLOSED_QUOTE" if width == 1 else "QUOTED_CHARACTER"
+    assert _verdict(MediaType.parse, fits) == verdict
     assert _verdict(MediaType.parse, fits + "a") == "MAX_LENGTH"
+    assert _verdict(MediaType.parse, fits[:-1]) == verdict
     # The same count, under a larger maximum: the text is refused for its form.
-    assert _verdict(MediaTypeParser(max_length=1025).parse, fits + "a") == "QUOTED_CHARACTER"
-    # A lone surrogate counts three: 339 of them after the head are 1,024 octets, and 340 are not.
-    assert _verdict(MediaType.parse, head + LONE * 339) == "QUOTED_CHARACTER"
-    assert _verdict(MediaType.parse, head + LONE * 340) == "MAX_LENGTH"
-    assert _verdict(MediaTypeParser(max_length=1030).parse, head + LONE * 340) == "QUOTED_CHARACTER"
+    assert _verdict(MediaTypeParser(max_length=1025).parse, fits + "a") == verdict
+    # The least counts the same: a text of 1,024 code points is not short of 1,024.
+    assert _verdict(MediaTypeParser(min_length=1024).parse, fits) == verdict
+    assert _verdict(MediaTypeParser(min_length=1025, max_length=2000).parse, fits) == "MIN_LENGTH"
 
 
-def test_the_upper_bound_is_8192_octets_and_no_more() -> None:
+def test_a_lone_surrogate_counts_one_code_point_and_so_do_two_that_meet() -> None:
+    head = 'a/b;c="'
+    # 1,017 after the head are 1,024 code points; two of them side by side are two, not a pair.
+    assert _verdict(MediaType.parse, head + LONE * 1017) == "QUOTED_CHARACTER"
+    assert _verdict(MediaType.parse, head + LONE * 1018) == "MAX_LENGTH"
+    pair = LONE + LONE_LOW  # two code points of a str, as the hub's differences say
+    assert _verdict(MediaType.parse, head + pair * 508 + "a" * 1) == "QUOTED_CHARACTER"
+    assert _verdict(MediaType.parse, head + pair * 509) == "MAX_LENGTH"
+    assert (
+        _verdict(MediaTypeParser(max_length=2000).parse, head + LONE * 1018) == "QUOTED_CHARACTER"
+    )
+
+
+def test_the_upper_bound_is_8192_code_points_and_no_more() -> None:
     parser = MediaTypeParser(max_length=8192)
     assert _verdict(parser.parse, _text(8192)) == "read"
     assert _verdict(parser.parse, _text(8193)) == "MAX_LENGTH"
@@ -103,14 +117,16 @@ def test_the_least_is_judged_before_the_most_and_before_any_character_is_read() 
     assert _verdict(MediaType.parse, "a" * 1024) == "NO_SLASH"
 
 
-def test_the_least_counts_a_text_beyond_ascii_in_octets() -> None:
-    # The subtype of one character of two octets: the text is of 4 octets, and refused for it.
-    assert _verdict(MediaTypeParser(min_length=5).parse, "a/\U000000e9") == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=4).parse, "a/\U000000e9") == "SUBTYPE_CHARACTER"
-    assert _verdict(MediaTypeParser(min_length=5).parse, "a/\U000020ac") == "SUBTYPE_CHARACTER"
-    assert _verdict(MediaTypeParser(min_length=6).parse, "a/\U000020ac") == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=7).parse, "a/" + LONE) == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=5).parse, "a/" + LONE) == "SUBTYPE_CHARACTER"
+def test_the_least_counts_a_text_beyond_ascii_in_code_points() -> None:
+    # A subtype of one character, whatever its octets: the text is of 3 code points.
+    for character in ("\U000000e9", "\U000020ac", "\U0001f600", LONE):
+        assert _verdict(MediaTypeParser(min_length=4).parse, "a/" + character) == "MIN_LENGTH"
+        assert (
+            _verdict(MediaTypeParser(min_length=3).parse, "a/" + character) == "SUBTYPE_CHARACTER"
+        )
+        assert (
+            _verdict(MediaTypeParser(min_length=0).parse, "a/" + character) == "SUBTYPE_CHARACTER"
+        )
 
 
 def test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy() -> None:
@@ -126,7 +142,7 @@ def test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy() -> No
         assert peak < 20_000, (text[:1], peak)
 
 
-def test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most() -> None:
+def test_a_text_within_the_limit_beyond_ascii_is_counted_without_a_copy() -> None:
     text = 'a/b;c="' + "\U000000e9" * 3_000
     gc.collect()
     tracemalloc.start()
@@ -135,25 +151,27 @@ def test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    # The octets of 3,007 characters are 6,011, and nothing else is made of the text.
-    assert peak < 3 * len(text.encode()), peak
+    assert peak < 20_000, peak
 
 
-def test_the_counting_functions_agree_with_the_encoding_over_every_short_text() -> None:
+def test_the_limits_agree_with_the_count_of_code_points_over_every_short_text() -> None:
     alphabet = ["a", "\U000000e9", "\U000020ac", "\U0001f600", LONE]
     for size in range(5):
         for chars in itertools.product(alphabet, repeat=size):
             text = "".join(chars)
-            octets = len(text.encode("utf-8", "surrogatepass"))
-            for limit in range(18):
-                assert is_longer_than(text, 0, len(text), limit) is (octets > limit), (text, limit)
-                assert is_shorter_than(text, 0, len(text), limit) is (octets < limit), (text, limit)
+            for limit in range(1, 8):
+                most = _verdict(MediaTypeParser(max_length=limit).parse, text) == "MAX_LENGTH"
+                least = _verdict(MediaTypeParser(min_length=limit).parse, text) == "MIN_LENGTH"
+                assert most is (len(text) > limit), (text, limit)
+                assert least is (len(text) < limit), (text, limit)
     # A part of a larger text is counted for itself.
     larger = "\U0001f600" * 5 + "a" * 3 + "\U0001f600" * 5
-    assert is_longer_than(larger, 5, 8, 3) is False
-    assert is_shorter_than(larger, 5, 8, 4) is True
-    assert is_longer_than(larger, 4, 9, 10) is True
-    assert is_longer_than(larger, 4, 9, 11) is False
+    assert _verdict(MediaTypeParser(max_length=3).parse, larger, 5, 8) != "MAX_LENGTH"
+    assert _verdict(MediaTypeParser(max_length=2).parse, larger, 5, 8) == "MAX_LENGTH"
+    assert _verdict(MediaTypeParser(min_length=3).parse, larger, 5, 8) != "MIN_LENGTH"
+    assert _verdict(MediaTypeParser(min_length=4).parse, larger, 5, 8) == "MIN_LENGTH"
+    assert _verdict(MediaTypeParser(max_length=13).parse, larger, 4, 9) != "MAX_LENGTH"
+    assert _verdict(MediaTypeParser(max_length=4).parse, larger, 4, 9) == "MAX_LENGTH"
 
 
 MEMORY = {
@@ -169,7 +187,7 @@ MEMORY = {
 
 
 @pytest.mark.parametrize("name", MEMORY)
-def test_a_read_holds_a_small_multiple_of_the_octets_of_its_text(name: str) -> None:
+def test_a_read_holds_a_small_multiple_of_the_code_points_of_its_text(name: str) -> None:
     text = MEMORY[name]
     assert len(text) <= 8192
     parser = MediaTypeParser(max_length=8192)

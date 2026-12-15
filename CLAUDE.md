@@ -1,11 +1,11 @@
 # ltr8-http — the media type of RFC 9110, RFC 6838 and RFC 6839
 
-A Python library, `ltr8.http`. It depends on nothing. Every module but `__init__.py` is private:
+A Python library, `ltr8.http`. Its one runtime dependency is ltr8-unicode-units, 1.0 and below 2.
+Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
 | `_read.py` | The read: the range that `pos` and `endpos` give, the options' judgement of the length, the order the contract judges in, the loop over the parameters, and the refusal of a text |
-| `_length.py` | The length of a range of a text in octets of UTF-8, asked as "more than" and "fewer than", and stopping where the rest changes nothing |
 | `_media_type.py` | `MediaType`, `MediaTypeParser`, and `is_media_type_name` |
 | `_errors.py` | The refusals and the types of their values |
 
@@ -126,8 +126,9 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
 
 ## Conventions
 
-- Python 3.11, and no runtime dependency. The dev tools are the `dev` dependency group, each pinned
-  exactly.
+- Python 3.11, and one runtime dependency, `ltr8-unicode-units>=1.0,<2`: the family's rule allows
+  the ltr8 libraries and nothing else. The dev tools are the `dev` dependency group, each pinned
+  exactly, with the dependency at 1.0.0 so that the tests, which run from `src/`, find it.
 - `ltr8` is a namespace package, with no `src/ltr8/__init__.py`.
 - **A comment says why, never what.** Present tense, current contract. The public surface is the one
   place a docstring says what.
@@ -183,23 +184,23 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many
   parameters in descending order (`test_differential.py`).
-- **The length is the octets of the UTF-8 of the text as written, judged before any character is
+- **The length is the code points of the text as written, judged before any character is
   read**, the least first, which no test can see fail (`test_limits.py::
   test_the_least_is_judged_before_the_most_and_before_any_character_is_read`,
-  `::test_a_text_is_counted_in_the_octets_of_its_utf_8`). A lone surrogate counts 3, and a part of a
-  larger text has its own length (`::test_a_part_of_a_larger_text_is_counted_by_its_own_length`).
-- **The default is 1,024 and the upper bound 8,192**, each read and refused one octet beyond
-  (`test_limits.py::test_the_default_admits_1024_octets_and_refuses_one_more`,
-  `::test_the_upper_bound_is_8192_octets_and_no_more`). Options that admit nothing make no parser,
+  `::test_a_text_is_counted_in_code_points_whatever_the_octets_of_its_characters`). A lone surrogate
+  counts one, and a part of a larger text has its own length (`::test_a_part_of_a_larger_text_is_counted_by_its_own_length`).
+- **The default is 1,024 and the upper bound 8,192**, each read and refused one code point
+  beyond (`test_limits.py::test_the_default_admits_1024_code_points_and_refuses_one_more`,
+  `::test_the_upper_bound_is_8192_code_points_and_no_more`). Options that admit nothing make no parser,
   each rule once, with its message
   (`test_options.py::
   test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
   (`test_limits.py::test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy`), and a
-  text within the limit that is beyond ASCII is counted in a copy of itself at most
-  (`::test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most`). The
-  counting functions agree with the encoding over every short text
-  (`::test_the_counting_functions_agree_with_the_encoding_over_every_short_text`).
+  text within the limit that is beyond ASCII is counted with no copy
+  (`::test_a_text_within_the_limit_beyond_ascii_is_counted_without_a_copy`). The limits agree with
+  the count of code points over every short text
+  (`::test_the_limits_agree_with_the_count_of_code_points_over_every_short_text`).
 - **A read holds at most 34 times its octets**, 32 on Python 3.12 and later, for the dearest text
   that `scripts/measure.py` finds by search: 1,373 parameters in 8,190 octets, the 51 names of one
   character with values of two characters, then names of two in descending order with values of
@@ -210,7 +211,7 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   figure of the README's tables is held within 5% or 0.3 KB by its row, and `scripts/measure.py`
   asserts the result and the octets of each text it prints
   (`test_costs.py`, each test, and
-  `test_limits.py::test_a_read_holds_a_small_multiple_of_the_octets_of_its_text`). A repeated name
+  `test_limits.py::test_a_read_holds_a_small_multiple_of_the_code_points_of_its_text`). A repeated name
   is found by a dictionary of the names folded, so that the time is linear
   (`test_differential.py::test_agrees_with_a_text_of_many_parameters_in_descending_order`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
@@ -278,8 +279,8 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
 - **No method of a `str` subclass is run by an option or a read**: a name of `suffixes` is judged
   for a `+` as the plain `str` it is (`test_options.py::
-  test_no_method_of_a_str_subclass_in_an_option_is_run`), a text beyond ASCII of more than 256
-  characters is counted without the subclass's `isascii`
+  test_no_method_of_a_str_subclass_in_an_option_is_run`), a text's code points are counted
+  without the subclass's `__len__`
   (`test_media_type.py::test_a_loud_text_beyond_ascii_is_counted_without_a_method_of_its_own`), and
   `parameter()` folds every capital of ASCII, `A` to `Z`
   (`::test_a_parameter_is_found_by_each_upper_case_letter_of_ascii`).
@@ -315,9 +316,10 @@ These are this port's own choices, in Python's idiom.
   holds the canonical text and reads it again.
 - A `bytes` text is a `TypeError`, so the port reads no octets: it lacks the capability `octets`,
   310 cases are skipped, and the 7 of a lone surrogate are run. An index, `pos` and `endpos` count
-  code points. The length of a text is the octets of its UTF-8: a text of ASCII is its length, a
-  text that cannot exceed the limit by its size is not counted, and any other is encoded once, with
-  `surrogatepass`, so that a lone surrogate counts three.
+  code points. The length of a text is its code points, a lone surrogate one, as ltr8-unicode-units
+  counts a `str`'s range (the owner's ruling of 2026-12-15, so that every port refuses the same
+  texts). Two surrogates side by side are two code points here, as the hub's `docs/differences.md`
+  says. A text is never encoded to be counted.
 - An option is unset where it is `None`, and a 0 is a number. A parser holds its options resolved:
   each length and `allow_parameters` at its value where unset, and each list folded, without a
   repeat and sorted. Equality, hash, `repr`, pickle and the properties follow that, so two parsers

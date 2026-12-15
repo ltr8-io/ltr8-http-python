@@ -251,14 +251,14 @@ class MediaTypeParser:
     one parser, and so do ``max_length=1024`` and none. ``min_length=3`` makes another.
     Every option is by keyword and is unset where it is None.
 
-    ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
-    any character is read: a text of a length they refuse is refused whatever else is wrong with
-    it. ``max_length`` is 1,024 where it is not set, and 8,192 is the most it can be.
-    ``min_length`` is 0 where it is not set. The others judge the media type read, in this order,
-    and the first broken is the constraint named: ``allow_parameters=False`` admits a media type of
-    no parameter, ``types`` one whose type is one of the names, and ``suffixes`` one whose subtype
-    is one of the names or ends in ``+`` and one. The names are compared without ASCII case, and a
-    list is a set.
+    ``max_length`` and ``min_length`` count the code points of the text, a lone surrogate one, and
+    are judged before any character is read: a text of a length they refuse is refused whatever
+    else is wrong with it. ``max_length`` is 1,024 where it is not set, and 8,192 is the most it
+    can be. ``min_length`` is 0 where it is not set. The others judge the media type read, in this
+    order, and the first broken is the constraint named: ``allow_parameters=False`` admits a media
+    type of no parameter, ``types`` one whose type is one of the names, and ``suffixes`` one whose
+    subtype is one of the names or ends in ``+`` and one. The names are compared without ASCII case,
+    and a list is a set.
 
     The properties answer the options as they are held: ``max_length``, ``min_length`` and
     ``allow_parameters`` at their values where they were not set (1,024, 0 and True), and
@@ -271,7 +271,7 @@ class MediaTypeParser:
     ``restricted-name``, and where a name of ``suffixes`` holds a ``+``.
 
     Args:
-        max_length: The most octets, or None.
+        max_length: The most code points, or None.
         min_length: The fewest, or None.
         allow_parameters: False to admit no parameter, or None.
         types: The type names to admit: any iterable of ``str`` but a ``str``, or None.

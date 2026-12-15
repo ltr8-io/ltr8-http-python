@@ -29,20 +29,12 @@ def _fold(text: str) -> str:
     return "".join(chr(ord(c) + 32) if "A" <= c <= "Z" else c for c in text)
 
 
-def octets(text: str) -> int:
-    """The octets of UTF-8, a lone surrogate counting three as a character of U+0800 up does."""
-    total = 0
-    for char in text:
-        code = ord(char)
-        total += 1 if code < 0x80 else 2 if code < 0x800 else 3 if code < 0x10000 else 4
-    return total
-
-
 def media_type(  # noqa: PLR0911, PLR0912, PLR0915 -- one flat pass, plain on purpose
     text: str, least: int = 0, most: int = 1024
 ) -> Read | Refusal | str:
     """The reading, a ``Refusal``, or the name of the length option the text breaks."""
-    size = octets(text)
+    # Code points, a lone surrogate one, counted by one pass of the loop's own.
+    size = sum(1 for _ in text)
     if size < least:
         return "MIN_LENGTH"
     if size > most:

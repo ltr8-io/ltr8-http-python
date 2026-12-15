@@ -82,7 +82,7 @@ class MediaTypeSyntaxError(MediaTypeError):
 
 class MediaTypeConstraintError(MediaTypeError):
     """
-    Raised when a text is of fewer octets of UTF-8 than the ``min_length`` of a parser or of more
+    Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
     than its ``max_length``, or than the default maximum where none is set, and when a media type
     that a parser reads is one that its ``allow_parameters``, ``types`` or ``suffixes`` refuse. The
     refusal holds nothing of the text and no media type: a caller who wants the media type reads

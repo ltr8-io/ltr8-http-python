@@ -25,13 +25,13 @@ packages() {
   "$VENV_PYTHON" -m pip list --format=freeze --disable-pip-version-check
 }
 
-echo "==> zero dependencies"
+echo "==> one dependency, ltr8-unicode-units, which has none"
 before="$(packages)"
-# No index to fetch from, so a dependency the wheel declared fails the install outright.
-"$VENV_PYTHON" -m pip install --quiet --disable-pip-version-check --no-index "${wheels[0]}"
-added="$(comm -13 <(printf '%s\n' "$before" | sort) <(packages | sort))"
-if [[ "$added" != ltr8-http==* ]] || [ "$(printf '%s\n' "$added" | wc -l)" -ne 1 ]; then
-  echo "smoke: the wheel installed more than itself" >&2
+# The wheel's dependency is fetched from the index, and nothing else may come with it.
+"$VENV_PYTHON" -m pip install --quiet --disable-pip-version-check "${wheels[0]}"
+added="$(comm -13 <(printf '%s\n' "$before" | sort) <(packages | sort) | cut -d= -f1 | sort)"
+if [ "$added" != "$(printf 'ltr8-http\nltr8-unicode-units')" ]; then
+  echo "smoke: the wheel installed more than itself and ltr8-unicode-units" >&2
   printf '%s\n' "$added" >&2
   exit 1
 fi

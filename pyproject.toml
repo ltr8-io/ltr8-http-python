@@ -28,7 +28,7 @@ classifiers = [
   # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
   "Private :: Do Not Upload",
 ]
-dependencies = []
+dependencies = ["ltr8-unicode-units>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/ltr8-io/ltr8-http-python#readme"
@@ -37,8 +37,16 @@ Repository = "https://github.com/ltr8-io/ltr8-http-python"
 Issues = "https://github.com/ltr8-io/ltr8-http/issues"
 
 [dependency-groups]
-# Exact, so that a tool's release breaks no build: a change moves a pin.
-dev = ["pytest==9.2.0", "ruff==0.17.6", "mypy==2.4.1", "build==1.6.1", "twine==7.0.0"]
+# Exact, so that a tool's release breaks no build: a change moves a pin. The tests run from src/,
+# so the runtime dependency is installed here too, at the version the lock of a build would take.
+dev = [
+  "pytest==9.2.0",
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "build==1.6.1",
+  "twine==7.0.0",
+  "ltr8-unicode-units==1.0.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ltr8"]
