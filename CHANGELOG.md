@@ -9,8 +9,9 @@ What each version of `ltr8-http` changed. The versions are the project's, the sa
 - **A text's length is counted in code points.** `min_length` and `max_length` counted the octets of
   the text's UTF-8, a lone surrogate three; they count its code points, a lone surrogate one. The
   figures stay: 1,024 by default and 8,192 at most. A text of characters beyond ASCII that was
-  refused for its length may now be read. The message of a `MediaTypeConstraintError` for a length
-  says `code points` where it said `octets of UTF-8`. (ltr8-io/ltr8-http#28)
+  refused for its length is now refused for its form, since no part of a media type is beyond
+  ASCII. The message of a `MediaTypeConstraintError` for a length says `code points` where it said
+  `octets of UTF-8`. (ltr8-io/ltr8-http#28)
 - **The library depends on ltr8-unicode-units**, `>=1.0,<2`, which answers the limits and has no
   dependency of its own. The module of its own that counted octets is gone. (ltr8-io/ltr8-http#28)
 - The hub's suite is pinned at its commit that counts a limit in code points. (ltr8-io/ltr8-http#28)

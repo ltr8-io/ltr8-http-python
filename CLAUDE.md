@@ -188,11 +188,12 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   read**, the least first, which no test can see fail (`test_limits.py::
   test_the_least_is_judged_before_the_most_and_before_any_character_is_read`,
   `::test_a_text_is_counted_in_code_points_whatever_the_octets_of_its_characters`). A lone surrogate
-  counts one, and a part of a larger text has its own length (`::test_a_part_of_a_larger_text_is_counted_by_its_own_length`).
+  counts one, and a part of a larger text has its own length
+  (`::test_a_part_of_a_larger_text_is_counted_by_its_own_length`).
 - **The default is 1,024 and the upper bound 8,192**, each read and refused one code point
   beyond (`test_limits.py::test_the_default_admits_1024_code_points_and_refuses_one_more`,
-  `::test_the_upper_bound_is_8192_code_points_and_no_more`). Options that admit nothing make no parser,
-  each rule once, with its message
+  `::test_the_upper_bound_is_8192_code_points_and_no_more`). Options that admit nothing make no
+  parser, each rule once, with its message
   (`test_options.py::
   test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
@@ -211,8 +212,8 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   figure of the README's tables is held within 5% or 0.3 KB by its row, and `scripts/measure.py`
   asserts the result and the octets of each text it prints
   (`test_costs.py`, each test, and
-  `test_limits.py::test_a_read_holds_a_small_multiple_of_the_code_points_of_its_text`). A repeated name
-  is found by a dictionary of the names folded, so that the time is linear
+  `test_limits.py::test_a_read_holds_a_small_multiple_of_the_code_points_of_its_text`). A repeated
+  name is found by a dictionary of the names folded, so that the time is linear
   (`test_differential.py::test_agrees_with_a_text_of_many_parameters_in_descending_order`).
 - **The reasons and indexes are the contract's**, an index in code points from the start of the text
   passed, with a character beyond U+FFFF before it
