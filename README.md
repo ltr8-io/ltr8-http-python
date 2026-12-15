@@ -131,10 +131,11 @@ The figures are the library's own, and not the standard's: no RFC states a lengt
 
 A `MediaTypeParser` raises the maximum with `max_length`, to the upper bound and no further. The
 default admits the usual text, and a larger one is a caller's explicit choice. A text beyond the
-upper bound is for a parser of one's own, and the library does not read one. `min_length` is the least, 0 where it is not set. A text
-of a length the options refuse is refused for that, whatever else is wrong with it, with a
-`MediaTypeConstraintError` that names the option. Its message says `code points` and gives the
-limit, and a text that is malformed raises a `MediaTypeSyntaxError` instead:
+upper bound is for a parser of one's own, and the library does not read one. `min_length` is the
+least, 0 where it is not set. A text of a length the options refuse is refused for that, whatever
+else is wrong with it, with a `MediaTypeConstraintError` that names the option. Its message says
+`code points` and gives the limit, and a text that is malformed raises a `MediaTypeSyntaxError`
+instead:
 
 ```python
 try:
