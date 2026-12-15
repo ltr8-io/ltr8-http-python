@@ -65,8 +65,9 @@ MediaType.is_valid("text/plain;")  # True
 
 A parser takes options. They are all by keyword, and each is unset where it is `None`. Two parsers
 made of the same options, once resolved, are equal, and equal parsers answer every text alike. The
-properties answer the options as they are held: the lengths and `allow_parameters` at their values where they were unset, and
-the names of `types` and `suffixes` in lower case, without a repeat, in ascending order:
+properties answer the options as they are held: the lengths and `allow_parameters` at their values
+where they were unset, and the names of `types` and `suffixes` in lower case, without a repeat, in
+ascending order:
 
 ```python
 from ltr8.http import MediaTypeConstraintError, MediaTypeParser
