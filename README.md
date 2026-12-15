@@ -102,7 +102,7 @@ MediaType.parse(field, 14, 24)  # MediaType.parse('text/plain')
 | `MediaTypeError` | A `ValueError`, and the base of the two refusals of a text |
 | `MediaTypeSyntaxError` | The text is no media type: `reason`, a `Reason`, and `index` |
 | `MediaTypeConstraintError` | The length of the text or the media type read breaks an option: `constraint`, a `Constraint` |
-| `Reason`, `Constraint` | The types of the strings they carry, for a caller to annotate |
+| `Reason`, `Constraint` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
 
 The text of every read, and the one argument of `parameter`, `violation` and `is_media_type_name`,
 is by place alone, so that its name is no promise. Every option is by keyword.
