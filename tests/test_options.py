@@ -256,7 +256,8 @@ def test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole() -
         assert MediaTypeParser(**other_options) != base
     assert MediaTypeParser(types=["a"]) != MediaTypeParser(suffixes=["a"])
     assert MediaTypeParser(types=["a"]) != MediaTypeParser(types=["b"])
-    # Parsers that admit the same texts are equal, with one hash and one repr and one pickle.
+    # Parsers made of the same options, once resolved, are equal, with one hash, one repr and one
+    # pickle.
     same_names = [
         MediaTypeParser(types=["a", "b"]),
         MediaTypeParser(types=["b", "a"]),
@@ -334,3 +335,25 @@ def test_violation_reads_the_fields_and_not_the_properties() -> None:
         assert MediaTypeParser(types=["image"]).violation(media_type) == "TYPES"
     with patch.object(MediaType, "subtype", property(lambda self: "x+xml")):
         assert MediaTypeParser(suffixes=["xml"]).violation(media_type) == "SUFFIXES"
+
+
+def test_many_names_are_held_in_ascending_order_whatever_order_they_came_in() -> None:
+    # A set's order depends on the hashes of its strings, which differ from run to run: with this
+    # many names, an answer in that order is out of order in every run.
+    names = [
+        f"{prefix}{number}"
+        for prefix in ("Zed", "alpha", "Mid", "x-y", "b+c")
+        for number in range(40)
+    ]
+    wanted = tuple(sorted({name.lower() for name in names}))
+    assert len(wanted) == 200
+    suffixes = [name.replace("+", "-") for name in names]
+    wanted_suffixes = tuple(sorted({name.lower() for name in suffixes}))
+    for ordered in (names, names[::-1], sorted(names), set(names), frozenset(names)):
+        assert MediaTypeParser(types=ordered).types == wanted
+    for ordered_suffixes in (suffixes, suffixes[::-1], set(suffixes), frozenset(suffixes)):
+        parser = MediaTypeParser(suffixes=ordered_suffixes)
+        assert parser.suffixes == wanted_suffixes
+        assert pickle.loads(pickle.dumps(parser)).suffixes == wanted_suffixes
+    assert repr(MediaTypeParser(types=set(names))) == f"MediaTypeParser(types={wanted!r})"
+    assert hash(MediaTypeParser(types=set(names))) == hash(MediaTypeParser(types=names[::-1]))

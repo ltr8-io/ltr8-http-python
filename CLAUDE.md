@@ -200,10 +200,13 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   (`::test_a_text_within_the_limit_beyond_ascii_is_counted_in_a_copy_of_itself_at_most`). The
   counting functions agree with the encoding over every short text
   (`::test_the_counting_functions_agree_with_the_encoding_over_every_short_text`).
-- **A read holds at most 28 times its octets**, 26 on Python 3.12 and later, for 1,637 parameters
-  of names of two characters in descending order, made of all 51 characters that a name may have
-  once its case is folded, which is the most parameters of distinct names that 8,192 octets hold.
-  A refusal after the last of them holds 18 times, and a quoted value that is all escapes 21. Each
+- **A read holds at most 34 times its octets**, 32 on Python 3.12 and later, for the dearest text
+  that `scripts/measure.py` finds by search: 1,373 parameters in 8,190 octets, the 51 names of one
+  character with values of two characters, then names of two in descending order with values of
+  two. The names are of all 51 characters that a name may have once its case is folded. The most
+  parameters of distinct names, 1,637, hold 28 times, and a value of one character is shared where
+  one of two is made. A refusal after the last parameter holds 27 times, and a quoted value that is
+  all escapes 21. Each
   figure of the README's tables is held within 5% or 0.3 KB by its row, and `scripts/measure.py`
   asserts the result and the octets of each text it prints
   (`test_costs.py`, each test, and
@@ -268,9 +271,10 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   `::test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
   `::test_a_parser_is_immutable`). Every option is by keyword
   (`::test_every_option_is_by_keyword`).
-- **Two parsers that admit the same texts are equal**, with one hash, one `repr` and one pickle,
-  whatever order, case, repeats or iterable the names came in, and an option given what unset is
-  is no option (`test_options.py::
+- **Two parsers made of the same options, once resolved, are equal**, and equal parsers answer
+  every text alike, with one hash, one `repr` and one pickle, whatever order, case, repeats or
+  iterable the names came in, and an option given what unset is is no option. Many names are held
+  in ascending order, which a set's order would break (`test_options.py::
   test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
 - **No method of a `str` subclass is run by an option or a read**: a name of `suffixes` is judged
   for a `+` as the plain `str` it is (`test_options.py::
@@ -317,7 +321,7 @@ These are this port's own choices, in Python's idiom.
 - An option is unset where it is `None`, and a 0 is a number. A parser holds its options resolved:
   each length and `allow_parameters` at its value where unset, and each list folded, without a
   repeat and sorted. Equality, hash, `repr`, pickle and the properties follow that, so two parsers
-  that admit the same texts are equal (`test_options.py::
+  made of the same options, once resolved, are equal (`test_options.py::
   test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
 - Neither class can be subclassed, at run time: `__init_subclass__` raises `TypeError`, since
   `@final` binds a type checker alone and a subclass could change what `violation` and `==` read.

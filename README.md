@@ -64,8 +64,8 @@ MediaType.is_valid("text/plain;")  # True
 ```
 
 A parser takes options. They are all by keyword, and each is unset where it is `None`. Two parsers
-that admit the same texts are equal, whatever they were given, and the properties answer the options
-as they are held: the lengths and `allow_parameters` at their values where they were unset, and
+made of the same options, once resolved, are equal, and equal parsers answer every text alike. The
+properties answer the options as they are held: the lengths and `allow_parameters` at their values where they were unset, and
 the names of `types` and `suffixes` in lower case, without a repeat, in ascending order:
 
 ```python
@@ -164,6 +164,7 @@ Python it runs on.
 | A quoted value of `\ab` repeated, all escapes | 8,192 | 1.2 ms | 1.1 ms | 169 KB | 147 KB |
 | 1,637 parameters, names of two characters, descending | 8,188 | 1.7 ms | 1.7 ms | 228 KB | 215 KB |
 | 204 names of 34 characters that differ only at their end | 7,551 | 0.22 ms | 0.23 ms | 36 KB | 34.5 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two | 8,190 | 1.4 ms | 1.5 ms | 282 KB | 260 KB |
 | A text of 100 million characters, refused for its length | 100,000,000 | 1.0 us | 1.1 us | 2.1 KB | 2.3 KB |
 
 | The dearest refusals | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.12 to 3.15 |
@@ -172,23 +173,32 @@ Python it runs on.
 | A quoted value, a character that it may not hold last | 8,192 | 11 us | 10 us | 2.8 KB | 3.0 KB |
 | The same after 1,636 parameters | 8,189 | 1.7 ms | 1.6 ms | 149 KB | 138 KB |
 | A name repeated last, after 1,636 parameters | 8,188 | 1.6 ms | 1.6 ms | 149 KB | 138 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two, then a character that a quoted value may not hold | 8,190 | 1.4 ms | 1.4 ms | 218 KB | 196 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two, then the first name again | 8,189 | 1.4 ms | 1.4 ms | 218 KB | 196 KB |
 
 The 1,637 parameters are the most that distinct names hold: the 51 characters that a name may be
 made of once its case is folded (the letters, the digits and ``!#$%&'*+-.^_`|~``) make 2,601 names
-of two characters, and `;ab=1` is five octets. The two dearest refusals have a fault after the
-last of 1,636, which the read has to keep until then, and the repeat of the first name. A refusal
-holds what the read of the text before its fault holds, and nothing of the text.
+of two characters, and `;ab=1` is five octets. They are not the dearest text. A value of one
+character is a string that Python shares, and one of two is made for each parameter; and past 1,365
+entries the dictionary of a read grows from 2,048 slots to 4,096. The dearest text has the 51 names
+of one character with values of two (`;a=11;b=11`), then names of two characters in descending order
+with values of two (`;~~=11;~|=11`), 1,373 parameters in 8,190 octets. `scripts/measure.py` searches
+for it, over names of one to three characters, values of one to three characters of one length or
+alternating, the names of one character, and the counts on either side of each growth of the
+dictionary, and asserts that nothing it tries peaks higher. The refusals have a fault after the
+last parameter, or the first name again, and so hold what the read of the text before it holds.
+A refusal holds nothing of the text.
 
 - **The worst time is a text of empty parameters**, 0.35 us for each octet: the loop over the
   parameters takes a step for each, and each step reads a run in C. The time is linear in the
   length, and nothing a caller gives makes it more: at the greatest length it is 3 ms. A refusal
   costs what the read of the text before its fault does, and so is no dearer than a read.
-- **The worst memory is 28 times the octets** on Python 3.11 and 26 times on 3.12 and later, for
-  the most parameters that the greatest length can hold with distinct names: each is an entry of a
-  dictionary and a string, and the read holds a second dictionary, of the names in order, until it
-  is done. What a media type of them keeps is 136 KB on 3.11 and 124 KB on 3.15, 17 times its
-  octets. A quoted value that is all escapes holds 21 times its octets on 3.11 and 18 times on
-  3.12 and later, and a long value 1.3 times.
+- **The worst memory is 34 times the octets** on Python 3.11 and 32 times on 3.12 and later, for
+  the dearest text that the search finds (above): each parameter is an entry of a dictionary, a
+  string for its name and one for its value, and the read holds a second dictionary, of the names
+  in order, until it is done. What a media type of them keeps is 193 KB on 3.11 and 171 KB on 3.15,
+  24 and 21 times its octets. A quoted value that is all escapes holds 21 times its octets on 3.11
+  and 18 times on 3.12 and later, and a long value 1.3 times.
 - **A repeated name is found by a dictionary of the names folded**, so that it costs no more than
   the length of the text, whatever order the names are in.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million

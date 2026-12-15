@@ -246,9 +246,10 @@ def _names(option: str, given: object) -> tuple[str, ...] | None:
 class MediaTypeParser:
     """
     Reads a media type as ``MediaType.parse`` does, with options. It is immutable, so it may be
-    shared between threads. Two parsers that admit the same texts are equal, whatever they were
-    given: ``types=["B", "a", "a"]`` and ``types=("a", "b")`` make one parser, and so do
-    ``max_length=1024`` and none. Every option is by keyword and is unset where it is None.
+    shared between threads. Two parsers made of the same options, once resolved, are equal, and
+    equal parsers answer every text alike: ``types=["B", "a", "a"]`` and ``types=("b", "a")`` make
+    one parser, and so do ``max_length=1024`` and none. ``min_length=3`` makes another.
+    Every option is by keyword and is unset where it is None.
 
     ``max_length`` and ``min_length`` count the octets of the text's UTF-8, and are judged before
     any character is read: a text of a length they refuse is refused whatever else is wrong with

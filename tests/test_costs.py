@@ -4,9 +4,11 @@ What a read costs, as the README states it: each text of its tables is the one t
 holds a clock, so the times are the README's own.
 """
 
+import gc
 import importlib.util
 import re
 import sys
+import tracemalloc
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -71,7 +73,7 @@ def test_a_read_holds_what_its_row_states(row: Any) -> None:
 
 
 def test_the_prose_states_the_multiples_that_the_table_has() -> None:
-    worst = next(row for row in ROWS if row.label.startswith("1,637 parameters"))
+    worst = next(row for row in ROWS if row.label == MEASURE.DEAREST_LABEL)
     escapes = next(row for row in ROWS if "all escapes" in row.label)
     parser = MediaTypeParser(max_length=8192)
     ratio = MEASURE._peak(parser.parse, worst.text) / worst.octets
@@ -87,3 +89,29 @@ def test_the_prose_states_the_multiples_that_the_table_has() -> None:
     assert "a long value 1.3 times" in PROSE
     long_value = next(row for row in ROWS if row.label == "One long value")
     assert round(MEASURE._peak(parser.parse, long_value.text) / long_value.octets, 1) == 1.3
+
+
+def test_nothing_that_the_search_tries_peaks_higher_than_the_dearest_text() -> None:
+    peak, shape, count = MEASURE.search()
+    assert (shape, count) == (MEASURE.DEAREST, None)
+    text = MEASURE.shaped(MEASURE.DEAREST)
+    assert len(text) == 8_190
+    assert text.count(";") == 1_373
+    assert MEASURE._peak(MediaTypeParser(max_length=8192).parse, text) == peak
+
+
+def test_what_a_media_type_of_the_dearest_text_keeps_is_what_the_readme_states() -> None:
+    text = MEASURE.shaped(MEASURE.DEAREST)
+    parser = MediaTypeParser(max_length=8192)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        kept = parser.parse(text)
+        held, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(kept.parameters) == 1_373
+    stated = re.search(r"keeps is (\d+) KB on 3\.11 and (\d+) KB on 3\.15", PROSE)
+    assert stated is not None
+    figure = int(stated[1 if sys.version_info < (3, 12) else 2]) * 1000
+    assert abs(held - figure) <= 0.05 * figure, (held, figure)

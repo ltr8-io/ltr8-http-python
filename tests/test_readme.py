@@ -112,6 +112,6 @@ def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> Non
 
 def test_states_each_figure_of_the_costs_it_names() -> None:
     assert "A part of a larger text is not copied" in PROSE
-    assert "**The worst memory is 28 times the octets** on Python 3.11 and 26 times" in PROSE
+    assert "**The worst memory is 34 times the octets** on Python 3.11 and 32 times" in PROSE
     assert "`;` repeated" in PROSE
     assert len("a/b" + ";" * 8189) == 8192
