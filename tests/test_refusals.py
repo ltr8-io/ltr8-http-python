@@ -6,6 +6,7 @@ import gc
 import pickle
 import sys
 import traceback
+from collections.abc import Callable
 from typing import Any, get_args
 
 import pytest
@@ -150,12 +151,12 @@ CONSTRAINTS: dict[str, tuple[Any, str, str]] = {
     "MIN_LENGTH": (
         MediaTypeParser(min_length=20),
         "a/b",
-        "the text is of fewer octets of UTF-8 than min_length 20",
+        "the text is of fewer code points than min_length 20",
     ),
     "MAX_LENGTH": (
         MediaTypeParser(max_length=2),
         "a/b",
-        "the text is of more octets of UTF-8 than max_length 2",
+        "the text is of more code points than max_length 2",
     ),
     "ALLOW_PARAMETERS": (
         MediaTypeParser(allow_parameters=False),
@@ -204,9 +205,53 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
     # The default maximum is the one a text is held to where none is set.
     with pytest.raises(
         MediaTypeConstraintError,
-        match=r"^the text is of more octets of UTF-8 than max_length 1024$",
+        match=r"^the text is of more code points than max_length 1024$",
     ):
         MediaType.parse("a/b;c=" + "d" * 1030)
+
+
+def _holds_secret(error: BaseException) -> bool:
+    """Whether the secret is in any attribute, note, argument or link of the refusal."""
+    seen: list[object] = [error.args, repr(error), str(error), error.__cause__, error.__context__]
+    seen.append(getattr(error, "__notes__", None))
+    seen.extend(getattr(error, name) for name in dir(error) if not name.startswith("__"))
+    seen.extend(vars(error).values())
+    return any(SECRET in repr(item) for item in seen)
+
+
+def test_no_path_of_a_refusal_holds_any_of_the_text() -> None:
+    reads: list[Callable[[str], object]] = [
+        MediaType.parse,
+        MediaTypeParser().parse,
+        MediaTypeParser(max_length=8192, min_length=2).parse,
+        lambda t: MediaType.parse(t, 0, len(t)),
+        lambda t: MediaTypeParser().parse("\U0001f600" + t, 1),
+    ]
+    refused = 0
+    for reason, (text, _) in SAMPLES.items():
+        for read in reads:
+            with pytest.raises(MediaTypeSyntaxError) as raised:
+                read(text)
+            assert raised.value.reason == reason
+            assert not _holds_secret(raised.value)
+            refused += 1
+    # A text past the limit, a text short of it, and a media type that an option refuses.
+    for parser, text in (
+        (MediaTypeParser(max_length=3), SECRET + "/b"),
+        (MediaTypeParser(min_length=40), SECRET + "/b"),
+        (MediaTypeParser(types=["text"]), SECRET + "/b"),
+        (MediaTypeParser(suffixes=["json"]), "a/" + SECRET),
+        (MediaTypeParser(allow_parameters=False), f"a/b;{SECRET}=1"),
+    ):
+        with pytest.raises(MediaTypeConstraintError) as limited:
+            parser.parse(text)
+        assert not _holds_secret(limited.value)
+        refused += 1
+    assert refused == 5 * 14 + 5
+    # The type of a wrong argument is named, and nothing of the argument is.
+    with pytest.raises(TypeError) as wrong:
+        MediaType.parse(SECRET.encode())  # type: ignore[arg-type]
+    assert SECRET not in str(wrong.value)
 
 
 def test_the_error_types() -> None:

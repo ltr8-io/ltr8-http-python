@@ -78,11 +78,11 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
     with pytest.raises(ValueError, match="is 0, and admits nothing"):
         MediaTypeParser(max_length=0)
     assert MediaType.parse("a/b;c=" + "d" * 1018)
-    assert len("a/\U000000e9".encode()) == 4
-    assert "`a/` and U+00E9 are of 4 octets" in PROSE
-    assert "a lone surrogate, which UTF-8 does not encode, counts 3" in PROSE
-    assert MediaTypeParser(min_length=7).try_parse("a/" + chr(0xD800)) is None
-    assert MediaTypeParser(min_length=5).try_parse("a/" + chr(0xD800)) is None  # refused, not short
+    assert len("a/\U000000e9") == 3
+    assert "`a/` and U+00E9 are of 3 code points" in PROSE
+    assert "a lone surrogate and a character beyond U+FFFF each count one" in PROSE
+    assert MediaTypeParser(min_length=4).try_parse("a/" + chr(0xD800)) is None
+    assert MediaTypeParser(min_length=3).try_parse("a/" + chr(0xD800)) is None  # refused, not short
     assert MediaTypeParser(min_length=1024).min_length == 1024
 
 

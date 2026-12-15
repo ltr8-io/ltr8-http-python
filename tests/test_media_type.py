@@ -259,28 +259,28 @@ def test_the_empty_media_type_is_a_media_type_and_has_a_truth() -> None:
 
 
 def test_a_loud_text_beyond_ascii_is_counted_without_a_method_of_its_own() -> None:
-    # Over 256 characters beyond ASCII, so that the count of octets is reached: ``isascii`` of the
-    # subclass would be run there, and the subclass fails where a method of its own is run.
+    # The count is of code points, by a method of ``str`` itself: the subclass fails where a method
+    # of its own is run.
     loud = _loud()
     wide = loud("\U000000e9" * 300 + "/b")
-    assert len(str.encode(wide)) == 602
+    assert str.__len__(wide) == 302
     with pytest.raises(MediaTypeSyntaxError) as syntax:
         MediaType.parse(wide)
     assert (syntax.value.reason, syntax.value.index) == ("TYPE_LENGTH", 0)
     with pytest.raises(MediaTypeConstraintError) as longest:
-        MediaTypeParser(max_length=500).parse(wide)
+        MediaTypeParser(max_length=301).parse(wide)
     assert longest.value.constraint == "MAX_LENGTH"
     with pytest.raises(MediaTypeConstraintError) as shortest:
-        MediaTypeParser(min_length=700).parse(wide)
+        MediaTypeParser(min_length=303).parse(wide)
     assert shortest.value.constraint == "MIN_LENGTH"
-    assert MediaTypeParser(min_length=602, max_length=602).try_parse(wide) is None
-    assert MediaTypeParser(min_length=603).try_parse(wide) is None
-    assert MediaTypeParser(max_length=601).try_parse(wide) is None
+    assert MediaTypeParser(min_length=302, max_length=302).try_parse(wide) is None
+    assert MediaTypeParser(min_length=303).try_parse(wide) is None
+    assert MediaTypeParser(max_length=301).try_parse(wide) is None
     assert MediaType.is_valid(loud("a/" + "\U00000e01" * 300)) is False
-    # A lone surrogate counts three.
-    assert MediaTypeParser(max_length=900).is_valid(loud(chr(0xD800) * 300 + "/b")) is False
+    # A lone surrogate counts one.
+    assert MediaTypeParser(max_length=300).is_valid(loud(chr(0xD800) * 300 + "/b")) is False
     with pytest.raises(MediaTypeConstraintError):
-        MediaTypeParser(max_length=900).parse(loud(chr(0xD800) * 301))
+        MediaTypeParser(max_length=300).parse(loud(chr(0xD800) * 301))
 
 
 def test_a_parameter_is_found_by_each_upper_case_letter_of_ascii() -> None:

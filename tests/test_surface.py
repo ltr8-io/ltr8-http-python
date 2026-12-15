@@ -191,7 +191,6 @@ def test_the_package_holds_these_private_modules_and_no_other() -> None:
     assert names == [
         "__init__.py",
         "_errors.py",
-        "_length.py",
         "_media_type.py",
         "_read.py",
         "py.typed",

@@ -18,7 +18,8 @@ https://ltr8.io.
 ## Requirements
 
 - Python 3.11 or later.
-- No dependencies: the library imports nothing outside the standard library.
+- One dependency, [ltr8-unicode-units](https://github.com/ltr8-io/ltr8-unicode-units-python), 1.0
+  and below 2, which counts a text's code points against a limit. It has none of its own.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
 Nothing is released yet, so there is no package to install. It is imported as `ltr8.http`, and
@@ -120,8 +121,9 @@ state.
 
 ## The limits
 
-A text is held to a length before any character of it is read, in octets of its UTF-8: a lone
-surrogate, which UTF-8 does not encode, counts 3.
+A text is held to a length before any character of it is read, in code points, whatever the
+octets of each: a character of ASCII, a lone surrogate and a character beyond U+FFFF each count one.
+The figures are the library's own, and not the standard's: no RFC states a length for a media type.
 
 | What is read | Default maximum | Upper bound |
 |---|---:|---:|
@@ -129,9 +131,10 @@ surrogate, which UTF-8 does not encode, counts 3.
 
 A `MediaTypeParser` raises the maximum with `max_length`, to the upper bound and no further. The
 default admits the usual text, and a larger one is a caller's explicit choice. A text beyond the
-upper bound is for a parser of one's own. `min_length` is the least, 0 where it is not set. A text
+upper bound is for a parser of one's own, and the library does not read one. `min_length` is the least, 0 where it is not set. A text
 of a length the options refuse is refused for that, whatever else is wrong with it, with a
-`MediaTypeConstraintError` that names the option:
+`MediaTypeConstraintError` that names the option. Its message says `code points` and gives the
+limit, and a text that is malformed raises a `MediaTypeSyntaxError` instead:
 
 ```python
 try:
@@ -140,8 +143,8 @@ except MediaTypeConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
 ```
 
-The length is of the text as it is written, whitespace and quoting with it. `a/` and U+00E9 are of 4
-octets, and a part of a larger text is held to its own length. The options are refused, with a
+The length is of the text as it is written, whitespace and quoting with it. `a/` and U+00E9 are of 3
+code points, and a part of a larger text is held to its own length. The options are refused, with a
 `ValueError`, where `max_length` is 0 or above 8,192, where `min_length` is below 0 or above the
 maximum, set or by default, and where `types` or `suffixes` is empty or names what is no
 `restricted-name`. A `bool` is no length: it is a `TypeError`.
@@ -203,8 +206,8 @@ A refusal holds nothing of the text.
 - **A repeated name is found by a dictionary of the names folded**, so that it costs no more than
   the length of the text, whatever order the names are in.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
-  characters takes a microsecond and holds no copy of it. `str.isascii` is answered at once, and a
-  text beyond ASCII is encoded once, within the limit, to be counted.
+  characters takes a microsecond and holds no copy of it. A text is counted in code points, which a
+  `str` has no need to encode or to copy to tell.
 - **A part of a larger text is not copied.** What stands around it is neither read nor held. A
   media type read from it holds no more than its own parts, a few hundred octets for a short one.
 

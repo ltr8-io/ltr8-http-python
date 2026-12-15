@@ -13,8 +13,9 @@ import sys
 from operator import index
 from typing import NamedTuple
 
+from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
+
 from ._errors import Constraint, MediaTypeConstraintError, MediaTypeSyntaxError, Reason
-from ._length import is_longer_than, is_shorter_than
 
 MAX_LENGTH = 1024
 UPPER_BOUND = 8 * MAX_LENGTH
@@ -39,7 +40,7 @@ _Parts = tuple[str, str, dict[str, str]]
 
 
 class Limits(NamedTuple):
-    """The length a read admits, in octets of UTF-8. They are already admitted."""
+    """The length a read admits, in code points. They are already admitted."""
 
     least: int
     most: int
@@ -194,9 +195,10 @@ def _read_quoted(text: str, start: int, end: int) -> tuple[str, int]:
 
 def _judge_length(text: str, start: int, end: int, limits: Limits) -> None:
     # The least is judged first, and before any character of the text is looked at.
-    if is_shorter_than(text, start, end, limits.least):
+    # The length is the range's code points, a lone surrogate one, by ltr8-unicode-units.
+    if is_shorter_than_code_points(text, limits.least, start, end):
         raise _constraint("MIN_LENGTH", limits.least)
-    if is_longer_than(text, start, end, limits.most):
+    if is_longer_than_code_points(text, limits.most, start, end):
         raise _constraint("MAX_LENGTH", limits.most)
 
 
@@ -226,7 +228,7 @@ _MESSAGES: dict[Reason, str] = {
 
 def _constraint(name: Constraint, limit: int) -> MediaTypeConstraintError:
     if name == "MIN_LENGTH":
-        message = f"the text is of fewer octets of UTF-8 than min_length {limit}"
+        message = f"the text is of fewer code points than min_length {limit}"
     else:
-        message = f"the text is of more octets of UTF-8 than max_length {limit}"
+        message = f"the text is of more code points than max_length {limit}"
     return MediaTypeConstraintError(message, name)
