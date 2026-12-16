@@ -301,8 +301,9 @@ limit is refused without a look at it.
 ## Issues and contributions
 
 This library is the Python port of the ltr8-http project, whose hub is
-[ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). The same version number means the same
-behaviour in each port. The project's documentation is published at https://ltr8.io.
+[ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). Every port at the same `MAJOR.MINOR` has
+the same surface and gives the same answers; the patch is each port's own. The project's
+documentation is published at https://ltr8.io.
 
 A problem with this library is reported at the hub's
 [issues](https://github.com/ltr8-io/ltr8-http/issues). Pull requests are not accepted here: the
