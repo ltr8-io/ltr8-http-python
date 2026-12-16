@@ -146,9 +146,10 @@ except MediaTypeConstraintError as error:
 
 The length is of the text as it is written, whitespace and quoting with it. `a/` and U+00E9 are of 3
 code points, and a part of a larger text is held to its own length. The options are refused, with a
-`ValueError`, where `max_length` is 0 or above 8,192, where `min_length` is below 0 or above the
-maximum, set or by default, and where `types` or `suffixes` is empty or names what is no
-`restricted-name`. A `bool` is no length: it is a `TypeError`.
+`ValueError`, where `max_length` is 0, below 0 or above 8,192, where `min_length` is below 0 or
+above the maximum, set or by default, where `types` or `suffixes` is empty or names what is no
+`restricted-name`, and where a name of `suffixes` holds a `+`. A `bool` is no length: it is a
+`TypeError`.
 
 ## What a read costs
 
