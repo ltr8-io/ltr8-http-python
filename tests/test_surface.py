@@ -29,8 +29,8 @@ def test_publishes_these_names() -> None:
         "Constraint",
         "MediaType",
         "MediaTypeConstraintError",
-        "MediaTypeError",
         "MediaTypeParser",
+        "MediaTypeParserError",
         "MediaTypeSyntaxError",
         "Reason",
         "is_media_type_name",
@@ -59,12 +59,13 @@ def test_publishes_these_members() -> None:
         "index": int | None,
     }
     assert inspect.get_annotations(library.MediaTypeConstraintError) == {
-        "constraint": library.Constraint
+        "constraint": library.Constraint,
+        "bound": int | None,
     }
-    assert _public(library.MediaTypeError) == ["add_note", "args", "with_traceback"]
-    assert library.MediaTypeSyntaxError.__mro__[1] is library.MediaTypeError
-    assert library.MediaTypeConstraintError.__mro__[1] is library.MediaTypeError
-    assert library.MediaTypeError.__mro__[1] is ValueError
+    assert _public(library.MediaTypeParserError) == ["add_note", "args", "with_traceback"]
+    assert library.MediaTypeSyntaxError.__mro__[1] is library.MediaTypeParserError
+    assert library.MediaTypeConstraintError.__mro__[1] is library.MediaTypeParserError
+    assert library.MediaTypeParserError.__mro__[1] is ValueError
     assert MediaType.__slots__ == ("_parameters", "_subtype", "_type")
     assert MediaType.__mro__ == (MediaType, object)
     assert MediaTypeParser.__mro__ == (MediaTypeParser, object)

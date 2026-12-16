@@ -7,12 +7,12 @@ none that is exact: ``email.headerregistry`` reads more than the RFC does. It is
 ``MediaType.parse`` reads a text strictly. It holds the type and the subtype in lower case, the
 parameters by name in order, and the suffix. ``str(media_type)`` is its canonical text.
 
-A refusal is a ``MediaTypeError``, which is a ``ValueError``: a ``MediaTypeSyntaxError`` with a
-reason and an index, or a ``MediaTypeConstraintError`` that names the option broken. Beside each
-read is one whose name begins ``try_``, which answers None in place of a refusal, and one that
-answers whether.
+A refusal is a ``MediaTypeParserError``, which is a ``ValueError``: a
+``MediaTypeSyntaxError`` with a reason and an index, or a ``MediaTypeConstraintError`` that names
+the option broken. Beside each read is one whose name begins ``try_``, which answers None in place
+of a refusal, and one that answers whether.
 
-A text of more than 1,024 octets of UTF-8 is refused before it is read, unless a
+A text of more than 1,024 code points is refused before it is read, unless a
 ``MediaTypeParser`` is made with a larger ``max_length``, to 8,192 at most. A parser takes the
 other options too: ``min_length``, ``allow_parameters``, ``types`` and ``suffixes``.
 """
@@ -20,7 +20,7 @@ other options too: ``min_length``, ``allow_parameters``, ``types`` and ``suffixe
 from ._errors import (
     Constraint,
     MediaTypeConstraintError,
-    MediaTypeError,
+    MediaTypeParserError,
     MediaTypeSyntaxError,
     Reason,
 )
@@ -30,8 +30,8 @@ __all__ = [
     "Constraint",
     "MediaType",
     "MediaTypeConstraintError",
-    "MediaTypeError",
     "MediaTypeParser",
+    "MediaTypeParserError",
     "MediaTypeSyntaxError",
     "Reason",
     "is_media_type_name",
@@ -41,7 +41,7 @@ __all__ = [
 for _public in (
     MediaType,
     MediaTypeConstraintError,
-    MediaTypeError,
+    MediaTypeParserError,
     MediaTypeParser,
     MediaTypeSyntaxError,
     is_media_type_name,

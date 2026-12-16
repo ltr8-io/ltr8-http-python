@@ -23,14 +23,14 @@ Reason: TypeAlias = Literal[
 Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH", "ALLOW_PARAMETERS", "TYPES", "SUFFIXES"]
 
 
-class MediaTypeError(ValueError):
+class MediaTypeParserError(ValueError):
     """
     Raised by every read that refuses a text, and by a parser that refuses a media type. It is
     always a ``MediaTypeSyntaxError`` or a ``MediaTypeConstraintError``.
     """
 
 
-class MediaTypeSyntaxError(MediaTypeError):
+class MediaTypeSyntaxError(MediaTypeParserError):
     """
     Raised when a text is not a media type.
 
@@ -80,7 +80,7 @@ class MediaTypeSyntaxError(MediaTypeError):
         return str(self.args[0])
 
 
-class MediaTypeConstraintError(MediaTypeError):
+class MediaTypeConstraintError(MediaTypeParserError):
     """
     Raised when a text is of fewer code points than the ``min_length`` of a parser or of more
     than its ``max_length``, or than the default maximum where none is set, and when a media type
@@ -91,13 +91,18 @@ class MediaTypeConstraintError(MediaTypeError):
     Attributes:
         constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
             option is set.
+        bound: The figure the text's length was held to, in code points, an ``int``, for
+            ``'MIN_LENGTH'`` and ``'MAX_LENGTH'``; ``None`` for every other constraint. It is the
+            bound and nothing of the text.
     """
 
     constraint: Constraint
+    bound: int | None
 
-    def __init__(self, message: str, constraint: Constraint) -> None:
-        super().__init__(message, constraint)
+    def __init__(self, message: str, constraint: Constraint, bound: int | None = None) -> None:
+        super().__init__(message, constraint, bound)
         self.constraint = constraint
+        self.bound = bound
 
     def __str__(self) -> str:
         return str(self.args[0])

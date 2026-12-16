@@ -15,8 +15,8 @@ import pytest
 from ltr8.http import (
     MediaType,
     MediaTypeConstraintError,
-    MediaTypeError,
     MediaTypeParser,
+    MediaTypeParserError,
     MediaTypeSyntaxError,
     is_media_type_name,
 )
@@ -315,7 +315,7 @@ def _alive_after(make: Callable[[Any], object]) -> bool:
 def _refused(call: Callable[[], object]) -> None:
     try:
         call()
-    except MediaTypeError:
+    except MediaTypeParserError:
         return
     raise AssertionError("a refusal was wanted")
 

@@ -7,6 +7,14 @@ port; its patch is this port's own.
 
 ### Changed
 
+- **The base of every refusal is `MediaTypeParserError`**, a `ValueError`, named after the parser
+  that raises it, and no longer `MediaTypeError`. It is a `MediaTypeSyntaxError` or a
+  `MediaTypeConstraintError`, and no other; a later version may add a kind, so a caller keeps a
+  default arm. The conformance suite is pinned to hub commit `babf17f`
+  ([ltr8-io/ltr8-http#42](https://github.com/ltr8-io/ltr8-http/issues/42)).
+- **A `MediaTypeConstraintError` carries `bound`.** For `MIN_LENGTH` and `MAX_LENGTH` it is the
+  figure the text's length was held to, in code points, an `int`; for every other constraint it is
+  `None`. It is the bound and nothing of the text.
 - **A text's length is counted in code points.** `min_length` and `max_length` counted the octets of
   the text's UTF-8, a lone surrogate three; they count its code points, a lone surrogate one. The
   figures stay: 1,024 by default and 8,192 at most. A text of characters beyond ASCII that was

@@ -7,7 +7,7 @@ from functools import partial
 from types import MappingProxyType
 from typing import Any, Self, final
 
-from ._errors import Constraint, MediaTypeConstraintError, MediaTypeError
+from ._errors import Constraint, MediaTypeConstraintError, MediaTypeParserError
 from ._read import MAX_LENGTH, UPPER_BOUND, Limits, is_name, read
 
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+\-.^_`|~]+")
@@ -66,7 +66,7 @@ class MediaType:
         ``*( OWS ";" OWS [ parameter ] )``: a name of token characters, ``=``, and a token or a
         quoted string without ``obs-text``. A name that appears twice, without ASCII case, a media
         range (a type or subtype ``*``) and whitespace at the end are refused. The text is held to
-        the default maximum, 1,024 octets of UTF-8, before any character is read:
+        the default maximum, 1,024 code points, before any character is read:
         ``MediaTypeParser`` raises it, to 8,192 at most.
 
         ``pos`` and ``endpos`` read a part of a larger text with no copy of the rest, as
@@ -75,7 +75,7 @@ class MediaType:
 
         Raises:
             MediaTypeSyntaxError: if the text is not a media type.
-            MediaTypeConstraintError: if it is of more octets than the default maximum.
+            MediaTypeConstraintError: if it is of more code points than the default maximum.
             TypeError: if the text is not a ``str``, which bytes are not, or an index is no ``int``.
         """
         return cls._of(*read(text, _DEFAULT, pos, endpos))
@@ -85,7 +85,7 @@ class MediaType:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return cls._of(*read(text, _DEFAULT, pos, endpos))
-        except MediaTypeError:
+        except MediaTypeParserError:
             return None
 
     @classmethod
@@ -330,12 +330,12 @@ class MediaTypeParser:
 
     @property
     def max_length(self) -> int:
-        """The most octets of UTF-8 that the parser admits: 1,024 where none was set."""
+        """The most code points that the parser admits: 1,024 where none was set."""
         return self._most
 
     @property
     def min_length(self) -> int:
-        """The fewest octets of UTF-8 that the parser admits: 0 where none was set."""
+        """The fewest code points that the parser admits: 0 where none was set."""
         return self._least
 
     @property
@@ -372,7 +372,7 @@ class MediaTypeParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except MediaTypeError:
+        except MediaTypeParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:

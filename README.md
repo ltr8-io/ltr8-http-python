@@ -100,9 +100,9 @@ MediaType.parse(field, 14, 24)  # MediaType.parse('text/plain')
 | `MediaType.parse`, `try_parse`, `is_valid` | The reads, with the default maximum length. `try_parse` answers `None` where `parse` raises, and `is_valid` whether |
 | `MediaTypeParser` | A read made with options: `max_length`, `min_length`, `allow_parameters`, `types`, `suffixes`. `parse`, `try_parse` and `is_valid` as the value's, and `violation(media_type)` |
 | `is_media_type_name` | Whether a text is RFC 6838's `restricted-name`, as a type, a subtype or a suffix is |
-| `MediaTypeError` | A `ValueError`, and the base of the two refusals of a text |
+| `MediaTypeParserError` | A `ValueError`, and the base of the two refusals of a text |
 | `MediaTypeSyntaxError` | The text is no media type: `reason`, a `Reason`, and `index` |
-| `MediaTypeConstraintError` | The length of the text or the media type read breaks an option: `constraint`, a `Constraint` |
+| `MediaTypeConstraintError` | The length of the text or the media type read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` |
 | `Reason`, `Constraint` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
 
 The text of every read, and the one argument of `parameter`, `violation` and `is_media_type_name`,
