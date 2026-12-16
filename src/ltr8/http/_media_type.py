@@ -7,7 +7,7 @@ from functools import partial
 from types import MappingProxyType
 from typing import Any, Self, final
 
-from ._errors import Constraint, MediaTypeConstraintError, MediaTypeError
+from ._errors import Constraint, MediaTypeConstraintError, MediaTypeParserError
 from ._read import MAX_LENGTH, UPPER_BOUND, Limits, is_name, read
 
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+\-.^_`|~]+")
@@ -85,7 +85,7 @@ class MediaType:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return cls._of(*read(text, _DEFAULT, pos, endpos))
-        except MediaTypeError:
+        except MediaTypeParserError:
             return None
 
     @classmethod
@@ -372,7 +372,7 @@ class MediaTypeParser:
         """As ``parse``, with None in place of either refusal. A wrong type still raises."""
         try:
             return self.parse(text, pos, endpos)
-        except MediaTypeError:
+        except MediaTypeParserError:
             return None
 
     def is_valid(self, text: str, /, pos: int = 0, endpos: int = sys.maxsize) -> bool:

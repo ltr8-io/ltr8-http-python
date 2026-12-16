@@ -15,8 +15,8 @@ import ltr8.http as library
 from ltr8.http import (
     MediaType,
     MediaTypeConstraintError,
-    MediaTypeError,
     MediaTypeParser,
+    MediaTypeParserError,
     MediaTypeSyntaxError,
 )
 
@@ -188,12 +188,14 @@ def test_a_constraint_is_named_and_the_message_is_as_stated(constraint: str) -> 
     error = raised.value
     assert error.constraint == constraint
     assert str(error) == message
-    assert error.args == (message, constraint)
-    assert vars(error) == {"constraint": constraint}
+    bound = {"MIN_LENGTH": 20, "MAX_LENGTH": 2}.get(constraint)
+    assert error.bound == bound
+    assert error.args == (message, constraint, bound)
+    assert vars(error) == {"constraint": constraint, "bound": bound}
     assert error.__context__ is None
     assert error.__cause__ is None
     assert SECRET not in repr(error)
-    assert isinstance(error, MediaTypeError)
+    assert isinstance(error, MediaTypeParserError)
     assert isinstance(error, ValueError)
     other = pickle.loads(pickle.dumps(error))
     assert (type(other), other.constraint, str(other)) == (
@@ -255,9 +257,9 @@ def test_no_path_of_a_refusal_holds_any_of_the_text() -> None:
 
 
 def test_the_error_types() -> None:
-    assert MediaTypeSyntaxError.__mro__[1:3] == (MediaTypeError, ValueError)
-    assert MediaTypeConstraintError.__mro__[1:3] == (MediaTypeError, ValueError)
-    assert MediaTypeError.__mro__[1] is ValueError
+    assert MediaTypeSyntaxError.__mro__[1:3] == (MediaTypeParserError, ValueError)
+    assert MediaTypeConstraintError.__mro__[1:3] == (MediaTypeParserError, ValueError)
+    assert MediaTypeParserError.__mro__[1] is ValueError
     # A refusal is the type itself and is not wrapped in another.
     for reason, (text, _) in SAMPLES.items():
         assert type(_refusal(text)) is MediaTypeSyntaxError, reason

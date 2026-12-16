@@ -43,6 +43,19 @@ def test_the_default_admits_1024_code_points_and_refuses_one_more() -> None:
     assert MediaType.is_valid(_text(1025)) is False
 
 
+def test_a_length_refusal_carries_the_bound_and_no_other_refusal_does() -> None:
+    with pytest.raises(MediaTypeConstraintError) as longer:
+        MediaType.parse(_text(1025))
+    assert (longer.value.constraint, longer.value.bound) == ("MAX_LENGTH", 1024)
+    with pytest.raises(MediaTypeConstraintError) as shorter:
+        MediaTypeParser(min_length=9).parse("a/b")
+    assert (shorter.value.constraint, shorter.value.bound) == ("MIN_LENGTH", 9)
+    with pytest.raises(MediaTypeConstraintError) as raised:
+        MediaTypeParser(types=["text"]).parse("a/b")
+    assert (raised.value.constraint, raised.value.bound) == ("TYPES", None)
+    assert str(longer.value).count("1025") == 0
+
+
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
 def test_a_text_is_counted_in_code_points_whatever_the_octets_of_its_characters(width: int) -> None:
     character = {1: "~", 2: "\U000000e9", 3: "\U000020ac", 4: "\U0001f600"}[width]

@@ -231,4 +231,4 @@ def _constraint(name: Constraint, limit: int) -> MediaTypeConstraintError:
         message = f"the text is of fewer code points than min_length {limit}"
     else:
         message = f"the text is of more code points than max_length {limit}"
-    return MediaTypeConstraintError(message, name)
+    return MediaTypeConstraintError(message, name, limit)
