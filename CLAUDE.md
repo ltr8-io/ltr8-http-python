@@ -114,20 +114,26 @@ Every change reaches `main` through a pull request, prose included.
 
 None has been made. A version published on PyPI is permanent, and no version is set anywhere until
 the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
-classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.toml` names no
-`authors`: that is the owner's to settle.
+classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.toml` names the
+author the owner chose.
 
 1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
    as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
    owner `ltr8-io`, repository `ltr8-http-python`, workflow `release.yml`, environment `pypi`.
    Without the environment the workflow would wait for nobody.
-2. A pull request sets `version`, in PEP 440's spelling, gives the changelog's section its version
-   and day, and, the first time, removes the classifier and gives the README its install line. On
-   the owner's word its merge commit is tagged `v<version>`.
-3. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
-   on `main`, runs the CI job on Python 3.11, and waits at the environment for the owner, whose
-   approval publishes.
-4. A pull request sets `version` to the next development version.
+2. A pull request, the release change, sets `version`, in PEP 440's spelling, and heads the
+   changelog's `## Unreleased` section with the version and the day, `## <version> - <day>`. The
+   first time, it removes the classifier and gives the README its install line,
+   `pip install ltr8-http`, in place of "Nothing is released yet, so there is no package to
+   install". `SUITE_PIN` is already the hub commit tagged `vMAJOR.MINOR.0`.
+3. CI is green for the release change's merge commit on `main`, matched by its SHA, and that
+   commit, and no other, is tagged `v<version>`, on the owner's word.
+4. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
+   on `main`, runs the CI job's steps once, on the newest Python 3.11, keeps the sdist and the wheel
+   as the run's `dist` artifact, and waits at the environment for the owner. The owner looks at
+   what was built and approves the deployment, which publishes. Nothing else publishes it.
+5. Where the day PyPI gives the version differs from the changelog's, a pull request corrects the
+   changelog. A pull request sets `version` to the next development version.
 
 ## Conventions
 
@@ -148,7 +154,7 @@ classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.to
   collector. It is raised outside any `except` block, so that no `__context__` holds the text.
 - No pattern has a group, a look, a branch, a possessive or atomic run or a class of the host's
   (`\d`, `\s`, `\w`, `$`, `re.IGNORECASE`): each is a class of ASCII ranges, run along the text
-  with `match(text, pos, endpos)`.
+  with `match`, `search` or `fullmatch` over `(text, pos, endpos)`, never over a copy.
 - 100 columns, prose and code, tables and URLs excepted. `ruff format` wraps no comment.
 - **No test reads a clock.** A rule that a read looks no further is held by what it looks at, or by
   the memory it holds.
@@ -323,9 +329,8 @@ These are this port's own choices, in Python's idiom.
 - A `bytes` text is a `TypeError`, so the port reads no octets: it lacks the capability `octets`,
   310 cases are skipped, and the 7 of a lone surrogate are run. An index, `pos` and `endpos` count
   code points. The length of a text is its code points, a lone surrogate one, as ltr8-unicode-units
-  counts a `str`'s range (the owner's ruling of 2026-12-15, so that every port refuses the same
-  texts). Two surrogates side by side are two code points here, as the hub's `docs/differences.md`
-  says. A text is never encoded to be counted.
+  counts a `str`'s range, so that every port refuses the same texts. A text is never encoded to be
+  counted.
 - An option is unset where it is `None`, and a 0 is a number. A parser holds its options resolved:
   each length and `allow_parameters` at its value where unset, and each list folded, without a
   repeat and sorted. Equality, hash, `repr`, pickle and the properties follow that, so two parsers
