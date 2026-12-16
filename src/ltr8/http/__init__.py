@@ -12,7 +12,7 @@ A refusal is a ``MediaTypeParserError``, which is a ``ValueError``: a
 the option broken. Beside each read is one whose name begins ``try_``, which answers None in place
 of a refusal, and one that answers whether.
 
-A text of more than 1,024 octets of UTF-8 is refused before it is read, unless a
+A text of more than 1,024 code points is refused before it is read, unless a
 ``MediaTypeParser`` is made with a larger ``max_length``, to 8,192 at most. A parser takes the
 other options too: ``min_length``, ``allow_parameters``, ``types`` and ``suffixes``.
 """
