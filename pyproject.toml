@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ltr8-http"
-version = "0.0.0.dev0"
+version = "1.0.0"
 description = "A strict reader of the media type of an HTTP field: RFC 9110, RFC 6838 and RFC 6839."
 readme = "README.md"
 authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]
@@ -13,7 +13,7 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 keywords = ["http", "media-type", "mime", "content-type", "rfc9110", "rfc6838", "parser"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
@@ -25,13 +25,11 @@ classifiers = [
   "Programming Language :: Python :: 3.15",
   "Topic :: Software Development :: Libraries",
   "Typing :: Typed",
-  # PyPI refuses a package of this classifier. It goes in the change that sets the first version.
-  "Private :: Do Not Upload",
 ]
 dependencies = ["ltr8-unicode-units>=1.0,<2"]
 
 [project.urls]
-Homepage = "https://github.com/ltr8-io/ltr8-http-python#readme"
+Homepage = "https://ltr8.io/http/python/"
 Author = "https://litterat.io/"
 Repository = "https://github.com/ltr8-io/ltr8-http-python"
 Issues = "https://github.com/ltr8-io/ltr8-http/issues"

@@ -3,7 +3,7 @@
 What each version of `ltr8-http` changed. Its `MAJOR.MINOR` is the project's, the same in every
 port; its patch is this port's own.
 
-## Unreleased
+## 1.0.0 - 2026-12-17
 
 ### Added
 

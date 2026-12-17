@@ -112,20 +112,17 @@ Every change reaches `main` through a pull request, prose included.
 
 ## Releasing
 
-None has been made. A version published on PyPI is permanent, and no version is set anywhere until
-the owner has agreed it. `version` in `pyproject.toml` is a placeholder, `0.0.0.dev0`, and the
-classifier `Private :: Do Not Upload` has PyPI refuse the package. `pyproject.toml` names the
-author the owner chose.
+A version published on PyPI is permanent, and no version is set anywhere until the owner has agreed
+it. `pyproject.toml` holds the version of the release, `1.0.0`, and no classifier `Private :: Do Not
+Upload`, which has PyPI refuse a package. `pyproject.toml` names the author the owner chose.
 
 1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
    as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
    owner `ltr8-io`, repository `ltr8-http-python`, workflow `release.yml`, environment `pypi`.
    Without the environment the workflow would wait for nobody.
 2. A pull request, the release change, sets `version`, in PEP 440's spelling, and heads the
-   changelog's `## Unreleased` section with the version and the day, `## <version> - <day>`. The
-   first time, it removes the classifier and gives the README its install line,
-   `pip install ltr8-http`, in place of "Nothing is released yet, so there is no package to
-   install". `SUITE_PIN` is already the hub commit tagged `vMAJOR.MINOR.0`.
+   changelog's `## Unreleased` section with the version and the day, `## <version> - <day>`.
+   `SUITE_PIN` is already the hub commit tagged `vMAJOR.MINOR.0`.
 3. CI is green for the release change's merge commit on `main`, matched by its SHA, and that
    commit, and no other, is tagged `v<version>`, on the owner's word.
 4. The tag runs `.github/workflows/release.yml`. It refuses a tag that is not the version or is not
