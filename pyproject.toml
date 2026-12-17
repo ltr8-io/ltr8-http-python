@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ltr8-http"
-version = "1.0.0"
+version = "1.0.1.dev0"
 description = "A strict reader of the media type of an HTTP field: RFC 9110, RFC 6838 and RFC 6839."
 readme = "README.md"
 authors = [{ name = "David Ryan", email = "oobles@users.noreply.github.com" }]

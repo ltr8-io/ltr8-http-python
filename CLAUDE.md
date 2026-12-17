@@ -113,8 +113,8 @@ Every change reaches `main` through a pull request, prose included.
 ## Releasing
 
 A version published on PyPI is permanent, and no version is set anywhere until the owner has agreed
-it. `pyproject.toml` holds the version of the release, `1.0.0`, and no classifier `Private :: Do Not
-Upload`, which has PyPI refuse a package. `pyproject.toml` names the author the owner chose.
+it. `pyproject.toml` holds the next development version, `1.0.1.dev0`, and no classifier
+`Private :: Do Not Upload`, which has PyPI refuse a package. `pyproject.toml` names the author the owner chose.
 
 1. Before the first tag, the owner makes the environment `pypi` in this repository, with themselves
    as required reviewer and the tags `v*` alone admitted, and a pending trusted publisher on PyPI:
