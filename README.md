@@ -22,10 +22,10 @@ https://ltr8.io.
   and below 2, which counts a text's code points against a limit. It has none of its own.
 - Typed: the package carries `py.typed`, and its own types pass `mypy --strict`.
 
-Nothing is released yet, so there is no package to install. It is imported as `ltr8.http`, and
-`ltr8` is a namespace package that other ltr8 libraries share. Import its names from `ltr8.http`,
-as `from ltr8.http import MediaType`: `from ltr8 import http` names a module of the same name as the
-standard library's.
+Install it with `pip install ltr8-http`. It is imported as `ltr8.http`, and `ltr8` is a namespace
+package that other ltr8 libraries share. Import its names from `ltr8.http`, as `from ltr8.http
+import MediaType`: `from ltr8 import http` names a module of the same name as the standard
+library's.
 
 ## A first look
 
@@ -327,4 +327,4 @@ answer. RFC 6838 has none, and RFC 6839 has one, 4367, rejected, of the encoding
 
 Copyright (c) 2026, [Litterat Pty Ltd](https://litterat.io).
 
-Apache License 2.0; see [LICENSE](LICENSE).
+Apache License 2.0; see [LICENSE](https://github.com/ltr8-io/ltr8-http-python/blob/main/LICENSE).
