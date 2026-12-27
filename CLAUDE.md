@@ -191,6 +191,12 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   `::test_finds_options_that_admit_something_and_a_format_that_is_made_of_none`), and a library that
   is wrong in what no case plants is found too
   (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`).
+- **The count of a length refusal is compared exactly**, of a read and of a write: the code points
+  of the case's text or the range read, of the text as given to `write_str`, and of the case's
+  written text where a media type read is written under a bound one past its length on either
+  side, with the bound. A count planted one more and one less in the library's own refusal fails
+  the runner, of a read and of a write
+  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many
@@ -290,6 +296,15 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   and pickled in ascending order, which a set's order would break (`test_options.py::
   test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
   `::test_many_names_are_shown_and_pickled_in_ascending_order_whatever_order_they_came_in`).
+- **No method of a `str` subclass is called by a read, a write or a check**, nor any attribute of
+  it asked: a subclass that records each call of its own is read and written as the plain `str`,
+  whole and in a range, accepted and refused for each reason, length and option
+  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`). A name of
+  an option is made a plain `str` by `str.__str__`, so that a subclass whose `__eq__` and
+  `__hash__` lie is held as the name it holds
+  (`::test_a_name_of_an_option_is_judged_as_the_plain_str_it_holds`). A type is asked of `type`,
+  and never of `isinstance`, which asks an object's `__class__`
+  (`::test_an_object_that_says_it_is_a_str_is_refused_as_no_str`).
 - **No method of a `str` subclass is run by an option or a read**: a name of `suffixes` is judged
   for a `+` as the plain `str` it is (`test_options.py::
   test_no_method_of_a_str_subclass_in_an_option_is_run`), a text's code points are counted

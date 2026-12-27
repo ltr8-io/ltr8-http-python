@@ -183,6 +183,7 @@ canonical text may be shorter than `min_length` though the text read was within 
 | `parser.types`, `parser.suffixes`, a sorted `tuple` | `fmt.types`, `fmt.suffixes`, a `frozenset` |
 | `parser.violation(media_type)` | `fmt.is_writable(media_type)`, and the `constraint` of the refused `write`, which judges the length of the canonical text first |
 | `str(media_type)` | `str(media_type)`, or `fmt.write(media_type)`, held to the format's options |
+| `message, constraint, bound = error.args`, of a `MediaTypeConstraintError` | `message, constraint, bound, count = error.args`, or `error.constraint`, `error.bound` and `error.count`: `args` holds four items, the count last |
 
 ## Conformance
 

@@ -24,10 +24,10 @@ port; its patch is this port's own.
   write refusal is handed text and never a `MediaType`, and of a length no text.
   `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's, which raise the errors of
   1.0.0 with their messages.
-
 - `MediaTypeConstraintError.count`: a length refusal holds the count beside the bound, the code
   points of the text or range read, or of the text a write would have written. It is `None` on
-  every other constraint, and the message is as it was.
+  every other constraint, and the message is as it was. It is the fourth of `args`, the break
+  under Changed.
 
 ### Changed
 
@@ -44,6 +44,11 @@ port; its patch is this port's own.
   sorted `tuple`. A format's `repr` shows them as a `frozenset`, its names in order.
 - Breaking: `repr` of a `MediaType` is `<MediaType 'text/plain'>`, since `MediaType.parse` is no
   longer there to be shown.
+- Breaking: the `args` of `MediaTypeConstraintError` hold four items, `(message, constraint,
+  bound, count)`, where 1.0.0's held three, `(message, constraint, bound)`. A caller that unpacked
+  them, as `message, constraint, bound = error.args`, now raises `ValueError`; it unpacks four, or
+  reads `error.constraint`, `error.bound` and `error.count`. A call of the constructor as 1.0.0
+  made it, with three arguments, still makes one, its `count` then `None`.
 - `MediaTypeParserError` keeps its name, and is the base of the library's refusals of a format.
 
 ## 1.0.0 - 2026-12-17
