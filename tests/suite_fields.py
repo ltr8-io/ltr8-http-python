@@ -444,6 +444,54 @@ def _judge_range(case: Case) -> list[str]:
     return failures
 
 
+# The greatest maximum a format takes.
+_UPPER = 8192
+
+
+def judge_written_length(value: Accept | MediaRange, written: str) -> list[str]:
+    """
+    The write of a field or a range under a bound one past the length of ``written``, the text it
+    writes, on either side: it is refused for that length, with that text's code points its count
+    and the bound its bound, exactly, by the library's refusal and to the caller's.
+    """
+    size = len(written)
+    bounds: list[tuple[str, dict[str, Any], int]] = []
+    if size > 1:
+        bounds.append(("MAX_LENGTH", {"max_length": size - 1}, size - 1))
+    if size < _UPPER:
+        bounds.append(("MIN_LENGTH", {"min_length": size + 1, "max_length": _UPPER}, size + 1))
+    failures = []
+    for constraint, lengths, bound in bounds:
+        fmt = AcceptFormat(**lengths)
+        handing = AcceptFormat(**lengths, write_refusal=HANDING)
+        writes: tuple[Callable[[Any], Any], ...]
+        if isinstance(value, Accept):
+            label = "write"
+            writes = (fmt.write, fmt.is_writable, handing.write)
+        else:
+            label = "write_media_range"
+            writes = (fmt.write_media_range, fmt.is_writable_media_range, handing.write_media_range)
+        write, writable, handed_write = writes
+        try:
+            write(value)
+            answer: object = "written"
+        except AcceptConstraintError as error:
+            answer = (error.constraint, error.bound, error.count)
+        if answer != (constraint, bound, size):
+            wanted = (constraint, bound, size)
+            failures.append(f"written: {label} under {lengths}: {answer}, and not {wanted}")
+        if writable(value):
+            failures.append(f"written: is_writable of {label} under {lengths} answers True")
+        try:
+            handed_write(value)
+            handed: object = "written"
+        except Answered as answered:
+            handed = answered.handed
+        if handed != (handing, constraint, size, bound):
+            failures.append(f"written: the caller's {label} under {lengths} was handed {handed}")
+    return failures
+
+
 def _judge_range_written(case: Case) -> list[str]:
     assert case.text is not None
     fmt = _accept_format(case)
@@ -461,6 +509,7 @@ def _judge_range_written(case: Case) -> list[str]:
         failures.append(f"written: write_media_range: {written!a}")
     if fmt.is_writable_media_range(media_range) is not writable:
         failures.append(f"written: is_writable_media_range is not {writable}")
+    failures += judge_written_length(media_range, text)
     again = WIDE.try_read_media_range(text)
     if again != media_range or hash(again) != hash(media_range):
         failures.append(f"again: the written text is read as {again!r}")
@@ -521,6 +570,7 @@ def _judge_accept_written(case: Case, text: str) -> list[str]:
         failures.append(f"written: write: {written!a}")
     if fmt.is_writable(accept) is not (bound is None):
         failures.append(f"written: is_writable is not {bound is None}")
+    failures += judge_written_length(accept, canonical)
     if bound is not None:
         handing = _accept_format(case, write_refusal=HANDING)
         try:
@@ -586,6 +636,8 @@ def _judge_text(case: Case) -> list[str]:
         written = error
     if written != case.outcome.value:
         failures.append(f"written: write: {written!a}, and not {case.outcome.value!a}")
+    # The case's canonical text is the one the write counts.
+    failures += judge_written_length(accept, case.outcome.value)
     if WIDE.try_read(str(accept)) != accept:
         failures.append("again: the canonical text is read to other ranges")
     return failures

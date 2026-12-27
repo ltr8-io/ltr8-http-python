@@ -1215,11 +1215,16 @@ _WRONG_COUNTS: dict[str, Callable[[int], int]] = {
 }
 
 
-def _plant_count(monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int], int]) -> None:
-    """The library's own refusal of a length, of a read or of a write, handed the count that
-    ``change`` makes of the right one: a wrong answer planted in the library, which the runner must
-    see."""
-    refusal = type(getattr(MediaTypeFormat, f"DEFAULT_{side}_REFUSAL"))
+def _plant_count(
+    monkeypatch: pytest.MonkeyPatch,
+    side: str,
+    change: Callable[[int], int],
+    kind: type = MediaTypeFormat,
+) -> None:
+    """The library's own refusal of a length, of a read or of a write, of a format of ``kind``,
+    handed the count that ``change`` makes of the right one: a wrong answer planted in the library,
+    which the runner must see."""
+    refusal = type(getattr(kind, f"DEFAULT_{side}_REFUSAL"))
     right = refusal.length
 
     def length(self: Any, *handed: Any) -> Exception:
@@ -1260,6 +1265,55 @@ def test_finds_a_wrong_count_of_a_length_read_and_written(
             failed = run_suite({"planted.json": Family(cases=[case])}).failed
             assert _prefixes(failed.get(case.id, [])) == {"written"}, (wrong, case.id, failed)
             assert all("write under" in line for line in failed[case.id]), (wrong, case.id)
+
+
+def _broken_of(fmt: str, constraint: str) -> Callable[[Case], bool]:
+    return lambda case: (
+        _is(Broken, fmt)(case) and getattr(case.outcome, "constraint", None) == constraint
+    )
+
+
+@pytest.mark.parametrize("wrong", _WRONG_COUNTS)
+def test_finds_a_wrong_count_of_a_length_of_accept_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As of a media type, of a field and of a range alone: each true case passes before the plant.
+    report = _report()
+    refused = {
+        fmt: [
+            case
+            for name in ("min_length", "max_length")
+            for case in _first_and_last(_broken_of(fmt, name))
+        ]
+        for fmt in ("accept", "media-range")
+    }
+    written = [
+        case for fmt in ("accept", "media-range", "accept-text") for case in _beyond(fmt, Accepted)
+    ]
+    every = [*refused["accept"], *refused["media-range"], *written]
+    assert all(report.failed.get(case.id) is None for case in every)
+
+    def failed(case: Case) -> list[str]:
+        return run_suite({"planted.json": Family(cases=[case])}).failed.get(case.id, [])
+
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "READ", _WRONG_COUNTS[wrong], AcceptFormat)
+        for case in [*refused["accept"], *refused["media-range"]]:
+            assert _prefixes(failed(case)) == READ, (wrong, case.id, failed(case))
+        for case in written:
+            assert failed(case) == [], (wrong, case.id)
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "WRITE", _WRONG_COUNTS[wrong], AcceptFormat)
+        # A field refused for its length is refused so by its write as given, with the same count.
+        for case in refused["accept"]:
+            lines = failed(case)
+            assert _prefixes(lines) == {"write"}, (wrong, case.id, lines)
+            assert all("write_str" in line for line in lines), (wrong, case.id)
+        # A field or a range read is refused for a length of its canonical text, with its count.
+        for case in written:
+            lines = failed(case)
+            assert _prefixes(lines) == {"written"}, (wrong, case.id, lines)
+            assert any(" under " in line for line in lines), (wrong, case.id)
 
 
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
