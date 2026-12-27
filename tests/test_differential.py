@@ -6,13 +6,12 @@ import random
 import pytest
 
 from ltr8.http import (
-    MediaType,
     MediaTypeConstraintError,
-    MediaTypeParser,
+    MediaTypeFormat,
     MediaTypeSyntaxError,
     is_media_type_name,
 )
-from tests import LONE
+from tests import LONE, STANDARD
 from tests.reference import Read, Refusal, canonical, is_name, media_type
 
 ALPHABET = ["a", "/", ";", "=", '"', "\\", " ", "\t", "*", "+", "\U000000e9", "\x7f"]
@@ -20,7 +19,7 @@ ALPHABET = ["a", "/", ";", "=", '"', "\\", " ", "\t", "*", "+", "\U000000e9", "\
 
 def _library(text: str, least: int = 0, most: int = 1024) -> Read | Refusal | str:
     try:
-        found = MediaTypeParser(min_length=least, max_length=most).parse(text)
+        found = MediaTypeFormat(min_length=least, max_length=most).read(text)
     except MediaTypeSyntaxError as error:
         return Refusal(error.reason, error.index)
     except MediaTypeConstraintError as error:
@@ -33,9 +32,9 @@ def _agree(text: str, least: int = 0, most: int = 1024) -> None:
     assert _library(text, least, most) == wanted, repr(text)
     if isinstance(wanted, Read):
         written = canonical(wanted)
-        read = MediaTypeParser(max_length=most).parse(text)
+        read = MediaTypeFormat(max_length=most).read(text)
         assert str(read) == written, repr(text)
-        again = MediaTypeParser(max_length=most).parse(written)
+        again = MediaTypeFormat(max_length=most).read(written)
         assert again == read
         assert hash(again) == hash(read)
         assert len(written) <= len(text)
@@ -102,4 +101,4 @@ def test_agrees_with_a_text_of_many_parameters_in_descending_order() -> None:
     names = [f"p{n:03d}" for n in range(300, 0, -1)]
     _agree("a/b;" + ";".join(f'{name}="v"' for name in names), 0, 8192)
     with pytest.raises(MediaTypeConstraintError):
-        MediaType.parse("a/b;" + ";".join(f"{name}=v" for name in names))
+        STANDARD.read("a/b;" + ";".join(f"{name}=v" for name in names))

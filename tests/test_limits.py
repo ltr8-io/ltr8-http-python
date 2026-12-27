@@ -8,12 +8,11 @@ from typing import Any
 import pytest
 
 from ltr8.http import (
-    MediaType,
     MediaTypeConstraintError,
-    MediaTypeParser,
+    MediaTypeFormat,
     MediaTypeSyntaxError,
 )
-from tests import LONE, LONE_LOW
+from tests import LONE, LONE_LOW, STANDARD
 from tests.test_costs import MEASURE
 
 descending = MEASURE.descending
@@ -35,24 +34,36 @@ def _text(points: int) -> str:
 
 
 def test_the_default_admits_1024_code_points_and_refuses_one_more() -> None:
-    for read in (MediaType.parse, MediaTypeParser().parse):
+    for read in (STANDARD.read, MediaTypeFormat().read):
         assert _verdict(read, _text(1023)) == "read"
         assert _verdict(read, _text(1024)) == "read"
         assert _verdict(read, _text(1025)) == "MAX_LENGTH"
-    assert MediaType.try_parse(_text(1025)) is None
-    assert MediaType.is_valid(_text(1025)) is False
+    assert STANDARD.try_read(_text(1025)) is None
+    assert STANDARD.is_valid(_text(1025)) is False
 
 
-def test_a_length_refusal_carries_the_bound_and_no_other_refusal_does() -> None:
+def test_a_length_refusal_carries_the_bound_and_the_count_and_no_other_refusal_does() -> None:
     with pytest.raises(MediaTypeConstraintError) as longer:
-        MediaType.parse(_text(1025))
-    assert (longer.value.constraint, longer.value.bound) == ("MAX_LENGTH", 1024)
+        STANDARD.read(_text(1025))
+    assert (longer.value.constraint, longer.value.bound, longer.value.count) == (
+        "MAX_LENGTH",
+        1024,
+        1025,
+    )
     with pytest.raises(MediaTypeConstraintError) as shorter:
-        MediaTypeParser(min_length=9).parse("a/b")
-    assert (shorter.value.constraint, shorter.value.bound) == ("MIN_LENGTH", 9)
+        MediaTypeFormat(min_length=9).read("a/b")
+    assert (shorter.value.constraint, shorter.value.bound, shorter.value.count) == (
+        "MIN_LENGTH",
+        9,
+        3,
+    )
     with pytest.raises(MediaTypeConstraintError) as raised:
-        MediaTypeParser(types=["text"]).parse("a/b")
-    assert (raised.value.constraint, raised.value.bound) == ("TYPES", None)
+        MediaTypeFormat(types=["text"]).read("a/b")
+    assert (raised.value.constraint, raised.value.bound, raised.value.count) == (
+        "TYPES",
+        None,
+        None,
+    )
     assert str(longer.value).count("1025") == 0
 
 
@@ -66,56 +77,54 @@ def test_a_text_is_counted_in_code_points_whatever_the_octets_of_its_characters(
     assert len(fits) == 1024
     # The value is not closed, which is its own fault for a character of ASCII.
     verdict = "UNCLOSED_QUOTE" if width == 1 else "QUOTED_CHARACTER"
-    assert _verdict(MediaType.parse, fits) == verdict
-    assert _verdict(MediaType.parse, fits + "a") == "MAX_LENGTH"
-    assert _verdict(MediaType.parse, fits[:-1]) == verdict
+    assert _verdict(STANDARD.read, fits) == verdict
+    assert _verdict(STANDARD.read, fits + "a") == "MAX_LENGTH"
+    assert _verdict(STANDARD.read, fits[:-1]) == verdict
     # The same count, under a larger maximum: the text is refused for its form.
-    assert _verdict(MediaTypeParser(max_length=1025).parse, fits + "a") == verdict
+    assert _verdict(MediaTypeFormat(max_length=1025).read, fits + "a") == verdict
     # The least counts the same: a text of 1,024 code points is not short of 1,024.
-    assert _verdict(MediaTypeParser(min_length=1024).parse, fits) == verdict
-    assert _verdict(MediaTypeParser(min_length=1025, max_length=2000).parse, fits) == "MIN_LENGTH"
+    assert _verdict(MediaTypeFormat(min_length=1024).read, fits) == verdict
+    assert _verdict(MediaTypeFormat(min_length=1025, max_length=2000).read, fits) == "MIN_LENGTH"
 
 
 def test_a_lone_surrogate_counts_one_code_point_and_so_do_two_that_meet() -> None:
     head = 'a/b;c="'
     # 1,017 after the head are 1,024 code points; two of them side by side are two, not a pair.
-    assert _verdict(MediaType.parse, head + LONE * 1017) == "QUOTED_CHARACTER"
-    assert _verdict(MediaType.parse, head + LONE * 1018) == "MAX_LENGTH"
+    assert _verdict(STANDARD.read, head + LONE * 1017) == "QUOTED_CHARACTER"
+    assert _verdict(STANDARD.read, head + LONE * 1018) == "MAX_LENGTH"
     pair = LONE + LONE_LOW  # two code points of a str, as the hub's differences say
-    assert _verdict(MediaType.parse, head + pair * 508 + "a" * 1) == "QUOTED_CHARACTER"
-    assert _verdict(MediaType.parse, head + pair * 509) == "MAX_LENGTH"
-    assert (
-        _verdict(MediaTypeParser(max_length=2000).parse, head + LONE * 1018) == "QUOTED_CHARACTER"
-    )
+    assert _verdict(STANDARD.read, head + pair * 508 + "a" * 1) == "QUOTED_CHARACTER"
+    assert _verdict(STANDARD.read, head + pair * 509) == "MAX_LENGTH"
+    assert _verdict(MediaTypeFormat(max_length=2000).read, head + LONE * 1018) == "QUOTED_CHARACTER"
 
 
 def test_the_upper_bound_is_8192_code_points_and_no_more() -> None:
-    parser = MediaTypeParser(max_length=8192)
-    assert _verdict(parser.parse, _text(8192)) == "read"
-    assert _verdict(parser.parse, _text(8193)) == "MAX_LENGTH"
+    fmt = MediaTypeFormat(max_length=8192)
+    assert _verdict(fmt.read, _text(8192)) == "read"
+    assert _verdict(fmt.read, _text(8193)) == "MAX_LENGTH"
     with pytest.raises(ValueError, match=r"^max_length is above 8192, the upper bound$"):
-        MediaTypeParser(max_length=8193)
+        MediaTypeFormat(max_length=8193)
     # The default is 1,024 and the bound eight times it.
     assert 8192 == 8 * 1024
 
 
 def test_a_limit_raised_reads_what_the_default_refuses_and_nothing_else_changes() -> None:
     text = _text(5000)
-    assert MediaType.try_parse(text) is None
-    assert MediaTypeParser(max_length=5000).parse(text).parameters == {"c": "d" * 4994}
-    assert MediaTypeParser(max_length=4999).try_parse(text) is None
-    assert MediaTypeParser(max_length=5000).try_parse(text + ";") is None
+    assert STANDARD.try_read(text) is None
+    assert MediaTypeFormat(max_length=5000).read(text).parameters == {"c": "d" * 4994}
+    assert MediaTypeFormat(max_length=4999).try_read(text) is None
+    assert MediaTypeFormat(max_length=5000).try_read(text + ";") is None
 
 
 def test_the_least_is_judged_before_the_most_and_before_any_character_is_read() -> None:
-    parser = MediaTypeParser(min_length=5)
-    assert _verdict(parser.parse, "*") == "MIN_LENGTH"
-    assert _verdict(parser.parse, "a/b") == "MIN_LENGTH"
-    assert _verdict(parser.parse, LONE) == "MIN_LENGTH"
-    assert _verdict(parser.parse, "a/bcd") == "read"
-    assert _verdict(parser.parse, "a/bc") == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=3, max_length=3).parse, "a/") == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=3, max_length=3).parse, "a/bc") == "MAX_LENGTH"
+    fmt = MediaTypeFormat(min_length=5)
+    assert _verdict(fmt.read, "*") == "MIN_LENGTH"
+    assert _verdict(fmt.read, "a/b") == "MIN_LENGTH"
+    assert _verdict(fmt.read, LONE) == "MIN_LENGTH"
+    assert _verdict(fmt.read, "a/bcd") == "read"
+    assert _verdict(fmt.read, "a/bc") == "MIN_LENGTH"
+    assert _verdict(MediaTypeFormat(min_length=3, max_length=3).read, "a/") == "MIN_LENGTH"
+    assert _verdict(MediaTypeFormat(min_length=3, max_length=3).read, "a/bc") == "MAX_LENGTH"
     # Whatever else is wrong with a text over the limit, it is refused for the limit.
     for text in (
         "a" * 1025,
@@ -125,21 +134,17 @@ def test_the_least_is_judged_before_the_most_and_before_any_character_is_read() 
         LONE * 1025,
         "\U000000e9" * 1025,
     ):
-        assert _verdict(MediaType.parse, text) == "MAX_LENGTH", text[:3]
+        assert _verdict(STANDARD.read, text) == "MAX_LENGTH", text[:3]
     # At the limit it is read, and refused for what is wrong with it.
-    assert _verdict(MediaType.parse, "a" * 1024) == "NO_SLASH"
+    assert _verdict(STANDARD.read, "a" * 1024) == "NO_SLASH"
 
 
 def test_the_least_counts_a_text_beyond_ascii_in_code_points() -> None:
     # A subtype of one character, whatever its octets: the text is of 3 code points.
     for character in ("\U000000e9", "\U000020ac", "\U0001f600", LONE):
-        assert _verdict(MediaTypeParser(min_length=4).parse, "a/" + character) == "MIN_LENGTH"
-        assert (
-            _verdict(MediaTypeParser(min_length=3).parse, "a/" + character) == "SUBTYPE_CHARACTER"
-        )
-        assert (
-            _verdict(MediaTypeParser(min_length=0).parse, "a/" + character) == "SUBTYPE_CHARACTER"
-        )
+        assert _verdict(MediaTypeFormat(min_length=4).read, "a/" + character) == "MIN_LENGTH"
+        assert _verdict(MediaTypeFormat(min_length=3).read, "a/" + character) == "SUBTYPE_CHARACTER"
+        assert _verdict(MediaTypeFormat(min_length=0).read, "a/" + character) == "SUBTYPE_CHARACTER"
 
 
 def test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy() -> None:
@@ -147,8 +152,8 @@ def test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy() -> No
         gc.collect()
         tracemalloc.start()
         try:
-            assert MediaType.try_parse(text) is None
-            assert _verdict(MediaTypeParser(max_length=8192).parse, text) == "MAX_LENGTH"
+            assert STANDARD.try_read(text) is None
+            assert _verdict(MediaTypeFormat(max_length=8192).read, text) == "MAX_LENGTH"
             _, peak = tracemalloc.get_traced_memory()
         finally:
             tracemalloc.stop()
@@ -160,7 +165,7 @@ def test_a_text_within_the_limit_beyond_ascii_is_counted_without_a_copy() -> Non
     gc.collect()
     tracemalloc.start()
     try:
-        assert _verdict(MediaTypeParser(max_length=8192).parse, text) == "QUOTED_CHARACTER"
+        assert _verdict(MediaTypeFormat(max_length=8192).read, text) == "QUOTED_CHARACTER"
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -173,18 +178,18 @@ def test_the_limits_agree_with_the_count_of_code_points_over_every_short_text() 
         for chars in itertools.product(alphabet, repeat=size):
             text = "".join(chars)
             for limit in range(1, 8):
-                most = _verdict(MediaTypeParser(max_length=limit).parse, text) == "MAX_LENGTH"
-                least = _verdict(MediaTypeParser(min_length=limit).parse, text) == "MIN_LENGTH"
+                most = _verdict(MediaTypeFormat(max_length=limit).read, text) == "MAX_LENGTH"
+                least = _verdict(MediaTypeFormat(min_length=limit).read, text) == "MIN_LENGTH"
                 assert most is (len(text) > limit), (text, limit)
                 assert least is (len(text) < limit), (text, limit)
     # A part of a larger text is counted for itself.
     larger = "\U0001f600" * 5 + "a" * 3 + "\U0001f600" * 5
-    assert _verdict(MediaTypeParser(max_length=3).parse, larger, 5, 8) != "MAX_LENGTH"
-    assert _verdict(MediaTypeParser(max_length=2).parse, larger, 5, 8) == "MAX_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=3).parse, larger, 5, 8) != "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(min_length=4).parse, larger, 5, 8) == "MIN_LENGTH"
-    assert _verdict(MediaTypeParser(max_length=13).parse, larger, 4, 9) != "MAX_LENGTH"
-    assert _verdict(MediaTypeParser(max_length=4).parse, larger, 4, 9) == "MAX_LENGTH"
+    assert _verdict(MediaTypeFormat(max_length=3).read, larger, 5, 8) != "MAX_LENGTH"
+    assert _verdict(MediaTypeFormat(max_length=2).read, larger, 5, 8) == "MAX_LENGTH"
+    assert _verdict(MediaTypeFormat(min_length=3).read, larger, 5, 8) != "MIN_LENGTH"
+    assert _verdict(MediaTypeFormat(min_length=4).read, larger, 5, 8) == "MIN_LENGTH"
+    assert _verdict(MediaTypeFormat(max_length=13).read, larger, 4, 9) != "MAX_LENGTH"
+    assert _verdict(MediaTypeFormat(max_length=4).read, larger, 4, 9) == "MAX_LENGTH"
 
 
 MEMORY = {
@@ -203,11 +208,11 @@ MEMORY = {
 def test_a_read_holds_a_small_multiple_of_the_code_points_of_its_text(name: str) -> None:
     text = MEMORY[name]
     assert len(text) <= 8192
-    parser = MediaTypeParser(max_length=8192)
+    fmt = MediaTypeFormat(max_length=8192)
     gc.collect()
     tracemalloc.start()
     try:
-        parser.try_parse(text)
+        fmt.try_read(text)
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -222,11 +227,53 @@ def test_a_part_of_a_larger_text_is_counted_by_its_own_length() -> None:
     padding = "x" * 3_000
     part = _text(1024)
     larger = padding + part + padding
-    assert _verdict(MediaType.parse, larger, 3_000, 3_000 + 1024) == "read"
-    assert _verdict(MediaType.parse, larger, 3_000, 3_000 + 1025) == "MAX_LENGTH"
+    assert _verdict(STANDARD.read, larger, 3_000, 3_000 + 1024) == "read"
+    assert _verdict(STANDARD.read, larger, 3_000, 3_000 + 1025) == "MAX_LENGTH"
     assert (
         _verdict(
-            MediaTypeParser(min_length=1025, max_length=2000).parse, larger, 3_000, 3_000 + 1024
+            MediaTypeFormat(min_length=1025, max_length=2000).read,
+            larger,
+            3_000,
+            3_000 + 1024,
         )
         == "MIN_LENGTH"
     )
+
+
+def test_the_count_of_a_length_refusal_is_in_code_points_read_and_write_alike() -> None:
+    # U+1F600 is one code point, two UTF-16 units and four octets: the count is of code points.
+    face = "\U0001f600"
+    text = f'a/b;c="{face * 10}"'
+    assert len(text) == 18
+    fmt = MediaTypeFormat(max_length=12)
+    with pytest.raises(MediaTypeConstraintError) as read:
+        fmt.read(text)
+    assert (read.value.bound, read.value.count) == (12, 18)
+    with pytest.raises(MediaTypeConstraintError) as ranged:
+        fmt.read("xx" + text + face, 2, 20)
+    assert (ranged.value.bound, ranged.value.count) == (12, 18)
+    with pytest.raises(MediaTypeConstraintError) as given:
+        fmt.write_str(text)
+    assert (given.value.bound, given.value.count) == (12, 18)
+    with pytest.raises(MediaTypeConstraintError) as parts:
+        fmt.write_value(face + text, 1, 19, 2, 4)
+    assert (parts.value.bound, parts.value.count) == (12, 18)
+    # A write of a value counts the text it would have written, the canonical one, which a media
+    # type holds in ASCII alone.
+    value = STANDARD.read('A/B ; c="dddd ddddd"')
+    assert len(str(value)) == 18
+    with pytest.raises(MediaTypeConstraintError) as written:
+        fmt.write(value)
+    assert (written.value.constraint, written.value.bound, written.value.count) == (
+        "MAX_LENGTH",
+        12,
+        18,
+    )
+    least = MediaTypeFormat(min_length=19)
+    with pytest.raises(MediaTypeConstraintError) as short:
+        least.write(value)
+    assert (short.value.constraint, short.value.bound, short.value.count) == ("MIN_LENGTH", 19, 18)
+    # The fewest, a text of one character beyond U+FFFF.
+    with pytest.raises(MediaTypeConstraintError) as one:
+        MediaTypeFormat(min_length=2).read(face)
+    assert (one.value.bound, one.value.count) == (2, 1)

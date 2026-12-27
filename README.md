@@ -30,16 +30,18 @@ library's.
 ## A first look
 
 ```python
-from ltr8.http import MediaType
+from ltr8.http import MediaTypeFormat
 
-media_type = MediaType.parse('Text/HTML; Charset="UTF-8"; Format=flowed')
+STANDARD = MediaTypeFormat.STANDARD
+media_type = STANDARD.read('Text/HTML; Charset="UTF-8"; Format=flowed')
 media_type.type  # 'text'
 media_type.subtype  # 'html'
 dict(media_type.parameters)  # {'charset': 'utf-8', 'format': 'flowed'}
 media_type.parameter("FORMAT")  # 'flowed'
+STANDARD.write(media_type)  # 'text/html;charset=utf-8;format=flowed'
 str(media_type)  # 'text/html;charset=utf-8;format=flowed'
-MediaType.parse("image/svg+xml").suffix  # 'xml'
-MediaType.parse("text/plain") == MediaType.parse("TEXT/Plain;")  # True
+STANDARD.read("image/svg+xml").suffix  # 'xml'
+STANDARD.read("text/plain") == STANDARD.read("TEXT/Plain;")  # True
 ```
 
 A text that is refused raises a `ValueError` that says why and where. The message holds no
@@ -49,38 +51,38 @@ character of the text:
 from ltr8.http import MediaTypeSyntaxError
 
 try:
-    MediaType.parse("text/plain;a=1;A=2")
+    STANDARD.read("text/plain;a=1;A=2")
 except MediaTypeSyntaxError as error:
     error.reason  # 'DUPLICATE_PARAMETER'
     error.index  # 15
     str(error)  # 'the parameter at index 15 repeats the name of an earlier one'
 ```
 
-Beside each read is one whose name begins `try_`, which answers `None` where it refuses, and one
-that answers whether:
+Beside each read is one whose name begins `try_`, which answers `None` where it refuses, and
+`is_valid`, which answers whether. Neither raises for a text, nor calls a refusal:
 
 ```python
-MediaType.try_parse("text/*")  # None
-MediaType.is_valid("text/plain;")  # True
+STANDARD.try_read("text/*")  # None
+STANDARD.is_valid("text/plain;")  # True
 ```
 
-A parser takes options. They are all by keyword, and each is unset where it is `None`. Two parsers
-made of the same options, once resolved, are equal, and equal parsers answer every text alike. The
+A format takes options. They are all by keyword, and each is unset where it is `None`. Two formats
+made of the same options, once resolved, are equal, and equal formats answer every text alike. The
 properties answer the options as they are held: the lengths and `allow_parameters` at their values
-where they were unset, and the names of `types` and `suffixes` in lower case, without a repeat, in
-ascending order:
+where they were unset, and the names of `types` and `suffixes` in lower case, a `frozenset`. A
+write is held to the options as a read is:
 
 ```python
-from ltr8.http import MediaTypeConstraintError, MediaTypeParser
+from ltr8.http import MediaTypeConstraintError
 
-parser = MediaTypeParser(types=["application"], suffixes=["json"], allow_parameters=False)
-parser.is_valid("application/vnd.api+json")  # True
-parser.is_valid("application/json;charset=utf-8")  # False
+json_only = MediaTypeFormat(types=["application"], suffixes=["json"], allow_parameters=False)
+json_only.is_valid("application/vnd.api+json")  # True
+json_only.is_valid("application/json;charset=utf-8")  # False
 try:
-    parser.parse("text/json")
+    json_only.read("text/json")
 except MediaTypeConstraintError as error:
     error.constraint  # 'TYPES'
-parser.violation(MediaType.parse("application/xml"))  # 'SUFFIXES'
+json_only.is_writable(STANDARD.read("application/xml"))  # False
 ```
 
 A part of a larger text is read where it stands, with `pos` and `endpos` as the standard library's
@@ -88,36 +90,110 @@ A part of a larger text is read where it stands, with `pos` and `endpos` as the 
 
 ```python
 field = "Content-Type: text/plain;a=;b=c"
-MediaType.is_valid(field, 14)  # False
-MediaType.parse(field, 14, 24)  # MediaType.parse('text/plain')
+STANDARD.is_valid(field, 14)  # False
+STANDARD.read(field, 14, 24)  # <MediaType 'text/plain'>
+```
+
+A read can make a value of the caller's own, by a function handed where the parts stand once the
+whole text is judged: the text, the range, the `/` and the end of the subtype. `write_value` takes
+the same parts back. A refusal of the caller's own is given to the format, and answers the
+exception that a refused read or write raises. It is handed the very text the read was given, its
+range, the format, and why:
+
+```python
+def parts(text, pos, endpos, slash, subtype_end):
+    return text[pos:slash], text[slash + 1 : subtype_end]
+
+
+STANDARD.read_value("Text/Plain;a=b", parts)  # ('Text', 'Plain')
+STANDARD.write_value("Text/Plain;a=b", 0, 14, 4, 10)  # 'Text/Plain;a=b'
+
+
+class Refusal:
+    def syntax(self, text, pos, endpos, fmt, reason, index):
+        return ValueError(f"no media type: {reason} at {index}")
+
+    def length(self, text, pos, endpos, fmt, constraint, count, bound):
+        return ValueError(f"{count} code points, over {bound}")
+
+    def constraint(self, text, pos, endpos, fmt, constraint, slash, subtype_end):
+        return ValueError(f"{text[pos:slash]} is refused for {constraint}")
+
+
+mine = MediaTypeFormat(types=["text"], read_refusal=Refusal())
+try:
+    mine.read("image/png")
+except ValueError as error:
+    str(error)  # 'image is refused for TYPES'
 ```
 
 ## The public surface
 
-| Name | What it is |
-|---|---|
-| `MediaType` | The value: immutable, hashable, made by a read and by nothing else. `type`, `subtype`, `parameters`, `suffix`, `parameter(name)`, `str()` |
-| `MediaType.parse`, `try_parse`, `is_valid` | The reads, with the default maximum length. `try_parse` answers `None` where `parse` raises, and `is_valid` whether |
-| `MediaTypeParser` | A read made with options: `max_length`, `min_length`, `allow_parameters`, `types`, `suffixes`. `parse`, `try_parse` and `is_valid` as the value's, and `violation(media_type)` |
-| `is_media_type_name` | Whether a text is RFC 6838's `restricted-name`, as a type, a subtype or a suffix is |
-| `MediaTypeParserError` | A `ValueError`, and the base of the two refusals of a text |
-| `MediaTypeSyntaxError` | The text is no media type: `reason`, a `Reason`, and `index` |
-| `MediaTypeConstraintError` | The length of the text or the media type read breaks an option: `constraint`, a `Constraint`, and `bound`, the figure a length was held to, or `None` |
-| `Reason`, `Constraint` | The types of the strings they carry, for a caller to annotate. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+Everything is in `ltr8.http`. The text is a `str`. A text, a value and a refusal's arguments are
+positional only, and each option is by keyword.
 
-The text of every read, and the one argument of `parameter`, `violation` and `is_media_type_name`,
-is by place alone, so that its name is no promise. Every option is by keyword.
+| Task | Name |
+|---|---|
+| The value: immutable, hashable, made by a read and by nothing else | `MediaType`: `type`, `subtype`, `parameters`, `suffix`, `parameter(name)`, and `str()`, its canonical text |
+| A format, made from options | `MediaTypeFormat(*, max_length=None, min_length=None, allow_parameters=None, types=None, suffixes=None, read_refusal=None, write_refusal=None)` |
+| The format of no option | `MediaTypeFormat.STANDARD` |
+| What holds in a format | `fmt.max_length`, `fmt.min_length`, `fmt.allow_parameters`, `fmt.types`, `fmt.suffixes` |
+| Read a media type, and raise a refusal | `fmt.read(text, /, pos=0, endpos=sys.maxsize)` |
+| Read the text as it is given, judged | `fmt.read_str(text, /, pos=0, endpos=sys.maxsize)`, a `str` |
+| Read a value of the caller's, from where the parts stand | `fmt.read_value(text, value, /, pos=0, endpos=sys.maxsize)`, `value(text, pos, endpos, slash, subtype_end)` |
+| Each read, with `None` in place of a refusal | `fmt.try_read`, `try_read_str`, `try_read_value` |
+| Whether a text is read | `fmt.is_valid(text, /, pos=0, endpos=sys.maxsize)` |
+| Write a media type, a text as given, or the parts a value function is handed | `fmt.write(media_type, /)`, `write_str(text, /)`, `write_value(text, pos, endpos, slash, subtype_end, /)`, each a `str` |
+| Whether each write writes | `fmt.is_writable`, `is_writable_str`, `is_writable_value` |
+| A refusal of the caller's own | `MediaTypeFormat.ReadRefusal`, `MediaTypeFormat.WriteRefusal`, the methods each needs |
+| The library's refusals | `MediaTypeFormat.DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
+| Whether a text is RFC 6838's `restricted-name`, as a type, a subtype or a suffix is | `is_media_type_name(text, /)` |
+| The text is no media type | `MediaTypeSyntaxError`: `reason`, a `Reason`, and `index` |
+| The length of the text, or the media type, breaks an option | `MediaTypeConstraintError`: `constraint`, a `Constraint`; `bound`, the figure a length was held to, and `count`, the code points held to it, each `None` but for a length |
+| Either of them | `MediaTypeParserError`, a `ValueError`, of the name 1.0.0 gave it |
+| The types of the strings they carry, for a caller to annotate | `Reason`, `Constraint`. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+
+A format is immutable, hashable, equal to another of the same options and the same refusals, and it
+pickles where its refusals do. Make one, keep it, and share it between threads.
+
+A refusal of the caller's is any object with the methods, called by position, each answering the
+exception to raise; a format refuses one that lacks a method with a `TypeError` when it is made.
+`ReadRefusal.syntax(text, pos, endpos, fmt, reason, index)`,
+`ReadRefusal.length(text, pos, endpos, fmt, constraint, count, bound)` and
+`ReadRefusal.constraint(text, pos, endpos, fmt, constraint, slash, subtype_end)` are handed the very
+`str` the read was given and its range, held to the text. `WriteRefusal.syntax(text, fmt, reason,
+index)` and `WriteRefusal.constraint(text, fmt, constraint, slash, subtype_end)` are handed text and
+never a `MediaType`: the caller's `str` of `write_str`, the range of `write_value`, or the canonical
+text of a `MediaType` that an option refuses, made only for the refusal; each index counts from the
+start of the text handed. `WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
+
+A media type that a format reads, it writes, for every option but the bound on the length: the
+canonical text may be shorter than `min_length` though the text read was within it, and
+`is_writable` answers `False` of it. It is never longer than the text read.
+`read_str` and `write_str` go both ways always.
+
+### The calls of 1.0.0, and those that take their place
+
+| 1.0.0 | Now |
+|---|---|
+| `MediaType.parse(text, ...)` | `MediaTypeFormat.STANDARD.read(text, ...)` |
+| `MediaType.try_parse`, `MediaType.is_valid` | `fmt.try_read`, `fmt.is_valid` |
+| `MediaTypeParser(...)` | `MediaTypeFormat(...)`, of the same options |
+| `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
+| `parser.types`, `parser.suffixes`, a sorted `tuple` | `fmt.types`, `fmt.suffixes`, a `frozenset` |
+| `parser.violation(media_type)` | `fmt.is_writable(media_type)`, and the `constraint` of the refused `write`, which judges the length of the canonical text first |
+| `str(media_type)` | `str(media_type)`, or `fmt.write(media_type)`, held to the format's options |
 
 ## Conformance
 
 The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names:
 3,159 cases of 16 files. The port reads a `str` and no `bytes`, so it lacks the capability `octets`
 and skips the 310 cases of octets that are no UTF-8; it holds a lone surrogate, so it runs the 7
-cases of one. It runs 2,849 and skips 310. Each case is asked of the plain read, of a parser made
-with its options or with none, of the read that answers `None`, of the one that answers whether, of
-a range of a larger text, of the judgement of the value by the options, and of the writer. A wrong
-answer planted in a copy of the cases is shown to fail the reader, in each member that a case can
-state.
+cases of one. It runs 2,849 and skips 310. Each case is asked of the format made of its options or
+of none: of each read, of the read that answers `None` and the one that answers whether, of the
+read of a value, of a range of a larger text, and of each write, of the text as given, of the media
+type read and of its parts. A wrong answer planted in a copy of the cases is shown to fail the
+reader, in each member that a case can state.
 
 ## The limits
 
@@ -129,7 +205,7 @@ The figures are the library's own, and not the standard's: no RFC states a lengt
 |---|---:|---:|
 | A media type | 1,024 | 8,192 |
 
-A `MediaTypeParser` raises the maximum with `max_length`, to the upper bound and no further. The
+A `MediaTypeFormat` raises the maximum with `max_length`, to the upper bound and no further. The
 default admits the usual text, and a larger one is a caller's explicit choice. A text beyond the
 upper bound is for a parser of one's own, and the library does not read one. `min_length` is the
 least, 0 where it is not set. A text of a length the options refuse is refused for that, whatever
@@ -139,13 +215,20 @@ instead:
 
 ```python
 try:
-    MediaType.parse("a/b;c=" + "d" * 1019)
+    STANDARD.read("a/b;c=" + "d" * 1019)
 except MediaTypeConstraintError as error:
     error.constraint  # 'MAX_LENGTH'
+    error.bound  # 1024
+    error.count  # 1025
 ```
 
+A length refusal holds the count beside the bound, in code points: of the text or the range read,
+and of a write, of the text it would have written.
+
 The length is of the text as it is written, whitespace and quoting with it. `a/` and U+00E9 are of 3
-code points, and a part of a larger text is held to its own length. The options are refused, with a
+code points, and a part of a larger text is held to its own length. A write is held to the same
+bounds: the canonical text of a media type is counted, and not made, before it is written. The
+options are refused, with a
 `ValueError`, where `max_length` is 0, below 0 or above 8,192, where `min_length` is below 0 or
 above the maximum, set or by default, where `types` or `suffixes` is empty or names what is no
 `restricted-name`, and where a name of `suffixes` holds a `+`. A `bool` is no length: it is a
@@ -156,31 +239,31 @@ above the maximum, set or by default, where `types` or `suffixes` is empty or na
 Measured by `scripts/measure.py`, on one machine that was not idle, so each time is good to about
 a fifth: the best of five runs of the call alone, its answer, its reason, its index and its octets
 checked before the clock starts. The memory is the most that `tracemalloc` saw allocated beyond the
-text given. Python 3.11 is 3.11.18, and the 3.15 is 3.15.3. No test of the library holds a clock,
+text given. Python 3.11 is 3.11.1, and the 3.15 is 3.15.3. No test of the library holds a clock,
 and `tests/test_costs.py` holds each figure of memory to its row, within 5% or 0.3 KB, on the
 Python it runs on.
 
 | One read | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.12 to 3.15 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A short media type, `text/html; charset=utf-8` | 24 | 3.4 us | 3.0 us | 2.2 KB | 2.1 KB |
-| One long value | 8,192 | 12 us | 10 us | 10.4 KB | 10.3 KB |
-| 8,189 empty parameters, `;` repeated | 8,192 | 2.9 ms | 2.7 ms | 2.0 KB | 1.9 KB |
-| Names of one character and then `;` repeated | 8,192 | 2.9 ms | 2.7 ms | 8.1 KB | 7.5 KB |
-| `a/b` and ` ; ` repeated | 8,190 | 0.99 ms | 0.92 ms | 2.0 KB | 1.9 KB |
-| A quoted value of `\ab` repeated, all escapes | 8,192 | 1.2 ms | 1.1 ms | 169 KB | 147 KB |
-| 1,637 parameters, names of two characters, descending | 8,188 | 1.7 ms | 1.7 ms | 228 KB | 215 KB |
-| 204 names of 34 characters that differ only at their end | 7,551 | 0.22 ms | 0.23 ms | 36 KB | 34.5 KB |
-| 1,373 parameters, 51 names of one character and then of two, values of two | 8,190 | 1.4 ms | 1.5 ms | 282 KB | 260 KB |
-| A text of 100 million characters, refused for its length | 100,000,000 | 1.0 us | 1.1 us | 2.1 KB | 2.3 KB |
+| A short media type, `text/html; charset=utf-8` | 24 | 3.9 us | 3.6 us | 1.9 KB | 1.9 KB |
+| One long value | 8,192 | 15 us | 11 us | 10.1 KB | 10.1 KB |
+| 8,189 empty parameters, `;` repeated | 8,192 | 2.7 ms | 2.8 ms | 1.8 KB | 1.7 KB |
+| Names of one character and then `;` repeated | 8,192 | 2.8 ms | 2.8 ms | 8.0 KB | 7.6 KB |
+| `a/b` and ` ; ` repeated | 8,190 | 0.94 ms | 0.92 ms | 1.8 KB | 1.7 KB |
+| A quoted value of `\ab` repeated, all escapes | 8,192 | 1.1 ms | 1.1 ms | 168 KB | 146 KB |
+| 1,637 parameters, names of two characters, descending | 8,188 | 1.7 ms | 1.6 ms | 228 KB | 215 KB |
+| 204 names of 34 characters that differ only at their end | 7,551 | 0.22 ms | 0.22 ms | 36 KB | 34.5 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two | 8,190 | 1.4 ms | 1.4 ms | 282 KB | 260 KB |
+| A text of 100 million characters, refused for its length | 100,000,000 | 1.2 us | 0.9 us | 1.6 KB | 1.7 KB |
 
 | The dearest refusals | Octets | Time, 3.11 | Time, 3.15 | Memory, 3.11 | Memory, 3.12 to 3.15 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A quoted value never closed | 8,192 | 10 us | 10 us | 2.8 KB | 3.0 KB |
-| A quoted value, a character that it may not hold last | 8,192 | 11 us | 10 us | 2.8 KB | 3.0 KB |
-| The same after 1,636 parameters | 8,189 | 1.7 ms | 1.6 ms | 149 KB | 138 KB |
-| A name repeated last, after 1,636 parameters | 8,188 | 1.6 ms | 1.6 ms | 149 KB | 138 KB |
-| 1,373 parameters, 51 names of one character and then of two, values of two, then a character that a quoted value may not hold | 8,190 | 1.4 ms | 1.4 ms | 218 KB | 196 KB |
-| 1,373 parameters, 51 names of one character and then of two, values of two, then the first name again | 8,189 | 1.4 ms | 1.4 ms | 218 KB | 196 KB |
+| A quoted value never closed | 8,192 | 14 us | 8.8 us | 1.7 KB | 1.8 KB |
+| A quoted value, a character that it may not hold last | 8,192 | 14 us | 8.9 us | 1.7 KB | 1.8 KB |
+| The same after 1,636 parameters | 8,189 | 1.6 ms | 1.6 ms | 148 KB | 137 KB |
+| A name repeated last, after 1,636 parameters | 8,188 | 1.6 ms | 1.6 ms | 148 KB | 137 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two, then a character that a quoted value may not hold | 8,190 | 1.4 ms | 1.3 ms | 218 KB | 196 KB |
+| 1,373 parameters, 51 names of one character and then of two, values of two, then the first name again | 8,189 | 1.4 ms | 1.3 ms | 218 KB | 196 KB |
 
 The 1,637 parameters are the most that distinct names hold: the 51 characters that a name may be
 made of once its case is folded (the letters, the digits and ``!#$%&'*+-.^_`|~``) make 2,601 names
@@ -195,7 +278,7 @@ dictionary, and asserts that nothing it tries peaks higher. The refusals have a 
 last parameter, or the first name again, and so hold what the read of the text before it holds.
 A refusal holds nothing of the text.
 
-- **The worst time is a text of empty parameters**, 0.35 us for each octet: the loop over the
+- **The worst time is a text of empty parameters**, 0.34 us for each octet: the loop over the
   parameters takes a step for each, and each step reads a run in C. The time is linear in the
   length, and nothing a caller gives makes it more: at the greatest length it is 3 ms. A refusal
   costs what the read of the text before its fault does, and so is no dearer than a read.
@@ -204,7 +287,7 @@ A refusal holds nothing of the text.
   string for its name and one for its value, and the read holds a second dictionary, of the names
   in order, until it is done. What a media type of them keeps is 193 KB on 3.11 and 171 KB on 3.15,
   24 and 21 times its octets. A quoted value that is all escapes holds 21 times its octets on 3.11
-  and 18 times on 3.12 and later, and a long value 1.3 times.
+  and 18 times on 3.12 and later, and a long value 1.2 times.
 - **A repeated name is found by a dictionary of the names folded**, so that it costs no more than
   the length of the text, whatever order the names are in.
 - **A text over the limit is not looked at.** A refusal for the length of a text of 100 million
@@ -245,8 +328,9 @@ A refusal holds nothing of the text.
   `NO_SLASH` names no position, and its index is `None`: -1 would be an index in Python, where
   `text[-1]` is the last character. Each other reason has an `int`.
 - **A `MediaTypeConstraintError` holds neither the text nor the media type.** It names the option.
-  A caller who wants the media type that an option refused reads the text with a parser that has
-  no option on the media type, and asks `parser.violation(media_type)` which option it breaks.
+  A caller who wants the media type that an option refused reads the text with a format that has
+  no option on the media type, and asks `fmt.is_writable(media_type)`, or gives a
+  refusal of its own, which is handed the text and where its parts stand.
 - **The options on the media type are judged after the text is read**, in the order
   `allow_parameters`, `types`, `suffixes`, and a text that is no media type is refused for that
   first. A list is a set: a name twice admits what it would once. `suffixes=["json"]` admits the
