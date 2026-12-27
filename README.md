@@ -145,6 +145,12 @@ accept.ranges[0].weight  # 500
 AcceptFormat.STANDARD.read_media_range("Text/*; Q=0.50")  # <MediaRange 'text/*;q=0.5'>
 ```
 
+The text is the field's combined value. A request may carry `Accept` on several field lines, and
+its value is the lines' values in order, joined by commas (RFC 9110 sections 5.2 and 5.3). A caller
+with several lines joins them with `", "` and reads the one text: the first line alone holds only
+part of what the request prefers. The value of one line is the combined value of a field of one
+line.
+
 The grammar of a field is a set of functions of a text, each with `pos` and `endpos`: a `tchar` and
 a `token`, a field's whitespace, the runs of each, the list rule, a `quoted-string`, the writer of a
 parameter's value, and a `field-value`. A caller walks a list's elements in place:

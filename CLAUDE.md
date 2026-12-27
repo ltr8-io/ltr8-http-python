@@ -203,9 +203,11 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
 - **The count of a length refusal is compared exactly**, of a read and of a write: the code points
   of the case's text or the range read, of the text as given to `write_str`, and of the case's
   written text where a media type read is written under a bound one past its length on either
-  side, with the bound. A count planted one more and one less in the library's own refusal fails
-  the runner, of a read and of a write
-  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`).
+  side, with the bound. The same holds of a field and of a range, the canonical text of each, and
+  of `accept-text` the case's. A count planted one more and one less in the library's own refusal
+  fails the runner, of a read and of a write
+  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`,
+  `::test_finds_a_wrong_count_of_a_length_of_accept_read_and_written`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many
@@ -305,10 +307,15 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   and pickled in ascending order, which a set's order would break (`test_options.py::
   test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
   `::test_many_names_are_shown_and_pickled_in_ascending_order_whatever_order_they_came_in`).
+  An `AcceptFormat` shows, pickles and copies each bound that is not its default, `min_length` 1
+  and `max_length` 1 among them
+  (`test_accept.py::test_each_bound_given_is_shown_pickled_and_copied_from_the_least_that_is_one`).
 - **No method of a `str` subclass is called by a read, a write or a check**, nor any attribute of
   it asked: a subclass that records each call of its own is read and written as the plain `str`,
   whole and in a range, accepted and refused for each reason, length and option
-  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`). A name of
+  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`), and so by
+  each question of the field grammar and each read of an `AcceptFormat`
+  (`::test_a_str_subclass_is_read_by_the_field_grammar_and_accept_as_the_str_it_holds`). A name of
   an option is made a plain `str` by `str.__str__`, so that a subclass whose `__eq__` and
   `__hash__` lie is held as the name it holds
   (`::test_a_name_of_an_option_is_judged_as_the_plain_str_it_holds`). A type is asked of `type`,
