@@ -144,6 +144,32 @@ def test_the_options_are_bounds_held_as_plain_ints() -> None:
         AcceptFormat(1024)  # type: ignore[call-arg]
 
 
+def test_each_bound_given_is_shown_pickled_and_copied_from_the_least_that_is_one() -> None:
+    # A bound at its default is no option, and every other is one: ``min_length`` 1, the least
+    # that is given, and ``max_length`` 1, the least there is, among them.
+    bounds: list[tuple[dict[str, Any], str]] = [
+        ({"min_length": 1}, "AcceptFormat(min_length=1)"),
+        ({"min_length": 2}, "AcceptFormat(min_length=2)"),
+        ({"min_length": 1024}, "AcceptFormat(min_length=1024)"),
+        ({"max_length": 1}, "AcceptFormat(max_length=1)"),
+        ({"max_length": 1023}, "AcceptFormat(max_length=1023)"),
+        ({"max_length": 1, "min_length": 1}, "AcceptFormat(max_length=1, min_length=1)"),
+        ({"min_length": 0, "max_length": 1024}, "AcceptFormat()"),
+    ]
+    for options, shown in bounds:
+        fmt = AcceptFormat(**options)
+        assert repr(fmt) == shown
+        for again in (pickle.loads(pickle.dumps(fmt)), copy.copy(fmt), copy.deepcopy(fmt)):
+            assert again == fmt
+            assert hash(again) == hash(fmt)
+            assert (again.min_length, again.max_length) == (fmt.min_length, fmt.max_length)
+            assert repr(again) == shown
+    # The format of ``min_length`` 1 refuses the empty field after a pickle, as before it.
+    least = pickle.loads(pickle.dumps(AcceptFormat(min_length=1)))
+    assert least.is_valid("") is False
+    assert STANDARD.is_valid("") is True
+
+
 def test_a_refusal_is_handed_the_very_text_the_range_and_the_format() -> None:
     recording = Recording()
     fmt = AcceptFormat(max_length=20, read_refusal=recording)
