@@ -429,6 +429,7 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
         failures.append(f"written: write: {by_format!a}, and not {accepted.written!a}")
     if not fmt.is_writable(media_type):
         failures.append("written: is_writable answers False of the media type read")
+    failures += _judge_written_length(case, media_type, accepted.written or "")
     # The text written is read again, under the greatest maximum, and is the same.
     reread = WIDE.try_read(accepted.written or "")
     if reread != media_type:
@@ -453,6 +454,48 @@ def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
         by_parts = error
     if by_parts != text or not fmt.is_writable_value(larger, *parts):
         failures.append(f"parts: write_value: {by_parts!a}, and not the text")
+    return failures
+
+
+# The greatest maximum a format takes.
+_UPPER = 8192
+
+
+def _judge_written_length(case: Case, media_type: MediaType, written: str) -> list[str]:
+    """
+    The write of the media type under a bound one past the length of the case's written text, on
+    either side: it is refused for that length, with the written text's code points its count and
+    the bound its bound, exactly, by the library's refusal and to the caller's.
+    """
+    size = len(written)
+    kept = options_of(case, without=("min_length", "max_length"))
+    bounds: list[tuple[str, dict[str, Any]]] = []
+    if size > 1:
+        bounds.append(("MAX_LENGTH", {"max_length": size - 1}))
+    if size < _UPPER:
+        bounds.append(("MIN_LENGTH", {"min_length": size + 1, "max_length": _UPPER}))
+    failures = []
+    for constraint, lengths in bounds:
+        bound = lengths["max_length" if constraint == "MAX_LENGTH" else "min_length"]
+        wanted = (constraint, bound, size)
+        fmt = MediaTypeFormat(**kept, **lengths)
+        try:
+            fmt.write(media_type)
+            answer: object = "written"
+        except MediaTypeConstraintError as error:
+            answer = (error.constraint, error.bound, error.count)
+        if answer != wanted:
+            failures.append(f"written: write under {lengths}: {answer}, and not {wanted}")
+        if fmt.is_writable(media_type):
+            failures.append(f"written: is_writable under {lengths} answers True")
+        handing = MediaTypeFormat(**kept, **lengths, write_refusal=HANDING)
+        try:
+            handing.write(media_type)
+            handed: object = "written"
+        except Answered as answered:
+            handed = answered.handed
+        if handed != (handing, constraint, size, bound):
+            failures.append(f"written: the caller's refusal under {lengths} was handed {handed}")
     return failures
 
 
@@ -1097,6 +1140,59 @@ def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reache
     with monkeypatch.context() as patch:
         patch.setattr(MediaTypeFormat, "is_writable", lambda self, value: False)
         assert _prefixes(_judge_value(cases[0])) == {"unwritten"}
+
+
+_WRONG_COUNTS: dict[str, Callable[[int], int]] = {
+    "a count one more": lambda count: count + 1,
+    "a count one less": lambda count: count - 1,
+}
+
+
+def _plant_count(monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int], int]) -> None:
+    """The library's own refusal of a length, of a read or of a write, handed the count that
+    ``change`` makes of the right one: a wrong answer planted in the library, which the runner must
+    see."""
+    refusal = type(getattr(MediaTypeFormat, f"DEFAULT_{side}_REFUSAL"))
+    right = refusal.length
+
+    def length(self: Any, *handed: Any) -> Exception:
+        *before, count, bound = handed
+        return right(self, *before, change(count), bound)  # type: ignore[no-any-return]
+
+    monkeypatch.setattr(refusal, "length", length)
+
+
+@pytest.mark.parametrize("wrong", _WRONG_COUNTS)
+def test_finds_a_wrong_count_of_a_length_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each true case passes before the plant, and the report is made before it.
+    report = _report()
+    refused = [
+        case for name in ("min_length", "max_length") for case in _first_and_last(_broken_for(name))
+    ]
+    accepted = _first_and_last(_is(Accepted))
+    assert all(report.failed.get(case.id) is None for case in refused + accepted)
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "READ", _WRONG_COUNTS[wrong])
+        for case in refused:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == READ, (wrong, case.id, failed)
+        # A write is not judged by the read's refusal.
+        for case in accepted:
+            assert run_suite({"planted.json": Family(cases=[case])}).failed == {}
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "WRITE", _WRONG_COUNTS[wrong])
+        # A text refused for its length is refused so by its write as given, with the same count.
+        for case in refused:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"write"}, (wrong, case.id, failed)
+            assert all("write_str" in line for line in failed[case.id]), (wrong, case.id)
+        # The media type read is refused for a length of its written text, with that text's count.
+        for case in accepted:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"written"}, (wrong, case.id, failed)
+            assert all("write under" in line for line in failed[case.id]), (wrong, case.id)
 
 
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
