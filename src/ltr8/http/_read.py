@@ -11,7 +11,7 @@ reads a run in C.
 
 import re
 from operator import index
-from typing import NamedTuple
+from typing import NamedTuple, TypeGuard
 
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
@@ -60,12 +60,20 @@ class Parts(NamedTuple):
     parameters: dict[str, str]
 
 
+def is_str(given: object) -> TypeGuard[str]:
+    """
+    Whether ``given`` is a ``str``, of a subclass or not, asked of its type: ``isinstance`` asks an
+    object's ``__class__`` where its type is not one, which an object may answer itself.
+    """
+    return issubclass(type(given), str)
+
+
 def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     """
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
     it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
     """
-    if not isinstance(text, str):
+    if not is_str(text):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     # By ``str``'s own method, which a subclass cannot override.
     size = str.__len__(text)
@@ -121,7 +129,7 @@ def subtype_end(text: str, start: int, end: int) -> int:
 
 def is_name(text: str) -> bool:
     """Whether the whole text is a ``restricted-name``."""
-    if not isinstance(text, str):
+    if not is_str(text):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     return NAME.fullmatch(text) is not None
 

@@ -8,7 +8,7 @@ from typing import Any, Self, final
 from ltr8.unicode_units import code_point_length
 
 from ._errors import constraint_error, syntax_error
-from ._read import UPPER_BOUND, Parts, is_name, length_fault, lower, parts_of, span
+from ._read import UPPER_BOUND, Parts, is_name, is_str, length_fault, lower, parts_of, span
 
 _TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+\-.^_`|~]+")
 _ESCAPED = re.compile(r'["\\]')
@@ -116,13 +116,15 @@ class MediaType:
         Raises:
             TypeError: if the name is not a ``str``.
         """
-        if not isinstance(name, str):
+        if not is_str(name):
             raise TypeError(f"the name must be a str, not {type(name).__name__}")
+        # A plain str, so that no ``__hash__`` or ``__eq__`` of a subclass is asked by the lookup.
+        plain = str.__str__(name)
         # A name beyond ASCII is no parameter's, and a lower case of it by ``str.lower`` is not
         # ASCII's.
-        if not str.isascii(name):
+        if not str.isascii(plain):
             return None
-        return self._parameters.get(str.translate(name, _UPPER_TO_LOWER))
+        return self._parameters.get(str.translate(plain, _UPPER_TO_LOWER))
 
     @property
     def suffix(self) -> str | None:
