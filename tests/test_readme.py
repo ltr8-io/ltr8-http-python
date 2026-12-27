@@ -48,7 +48,7 @@ def test_the_examples_answer_as_written() -> None:
     # One after another, as a reader meets them, so a later one uses the names of an earlier.
     names: dict[str, Any] = {"check": check}
     blocks = _BLOCK.findall(README)
-    assert len(blocks) == README.count("```python") == 7
+    assert len(blocks) == README.count("```python") == 9
     stated = 0
     for indent, block in blocks:
         source = "".join(line.removeprefix(indent) for line in block.splitlines(keepends=True))
@@ -58,7 +58,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 25
+    assert stated == 33
 
 
 def test_names_every_public_name() -> None:
@@ -68,10 +68,12 @@ def test_names_every_public_name() -> None:
 
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A media type | 1,024 | 8,192 |" in PROSE
-    assert "3,159 cases of 16 files" in PROSE
-    assert "skips the 310 cases of octets that are no UTF-8" in PROSE
-    assert "it runs the 7 cases of one" in PROSE
-    assert "It runs 2,849 and skips 310" in PROSE
+    assert "| An `Accept` field, or a media range read alone | 1,024 | 8,192 |" in PROSE
+    assert "17,923 cases of 38 files" in PROSE
+    assert "skips the 471 cases of octets" in PROSE
+    assert "it runs the 385 cases of one" in PROSE
+    assert "it runs the 164 cases of that" in PROSE
+    assert "It runs 17,452 and skips 471" in PROSE
     # The figures are those the library holds.
     assert MediaTypeFormat(max_length=8192).max_length == 8192
     with pytest.raises(ValueError, match="above 8192"):

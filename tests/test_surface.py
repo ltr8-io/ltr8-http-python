@@ -8,10 +8,10 @@ from typing import Any, get_args, get_type_hints
 
 import ltr8
 import ltr8.http as library
-from ltr8.http import MediaType, MediaTypeFormat
+from ltr8.http import Accept, AcceptFormat, MediaRange, MediaType, MediaTypeFormat
 
 # These are types of values, and have no name of their own to be shown or pickled by.
-ALIASES = {"Constraint", "Reason"}
+ALIASES = {"AcceptConstraint", "AcceptReason", "Constraint", "FieldReason", "Reason"}
 READS = ["is_valid", "read", "read_str", "try_read", "try_read_str"]
 VALUE_READS = ["read_value", "try_read_value"]
 WRITES = ["is_writable", "is_writable_str", "write", "write_str"]
@@ -19,6 +19,43 @@ VALUE_WRITES = ["is_writable_value", "write_value"]
 OPTIONS = ["allow_parameters", "max_length", "min_length", "suffixes", "types"]
 CONSTANTS = ["DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL", "STANDARD"]
 REFUSALS = ["constraint", "length", "syntax"]
+ACCEPT_READS = [
+    "is_valid",
+    "is_valid_media_range",
+    "read",
+    "read_media_range",
+    "read_str",
+    "try_read",
+    "try_read_media_range",
+    "try_read_str",
+]
+ACCEPT_WRITES = [
+    "is_writable",
+    "is_writable_media_range",
+    "is_writable_str",
+    "write",
+    "write_media_range",
+    "write_str",
+]
+# The field grammar: the questions of a text, which take a range, and those of a character and of
+# a value, which take none.
+FIELD_QUESTIONS = [
+    "is_field_name",
+    "is_field_value",
+    "is_quoted_string",
+    "is_token",
+    "list_element_end",
+    "list_element_start",
+    "ows_end",
+    "ows_start",
+    "parse_field_value",
+    "parse_quoted_string",
+    "token_end",
+    "token_start",
+    "try_parse_field_value",
+    "try_parse_quoted_string",
+]
+FIELD_ALONE = ["is_ows_char", "is_tchar", "token_or_quoted_string"]
 
 
 def _public(value: object) -> list[str]:
@@ -32,14 +69,24 @@ def _fget(prop: Any) -> Any:
 
 def test_publishes_these_names() -> None:
     assert library.__all__ == [
+        "Accept",
+        "AcceptConstraint",
+        "AcceptConstraintError",
+        "AcceptFormat",
+        "AcceptParserError",
+        "AcceptReason",
+        "AcceptSyntaxError",
         "Constraint",
+        "FieldReason",
+        "FieldSyntaxError",
+        "MediaRange",
         "MediaType",
         "MediaTypeConstraintError",
         "MediaTypeFormat",
         "MediaTypeParserError",
         "MediaTypeSyntaxError",
         "Reason",
-        "is_media_type_name",
+        *sorted([*FIELD_QUESTIONS, *FIELD_ALONE, "is_media_type_name"]),
     ]
     # What a caller can reach in the package is these names and nothing else.
     assert sorted(_public(library)) == sorted(library.__all__)
@@ -79,6 +126,43 @@ def test_publishes_these_members() -> None:
     assert MediaType.__slots__ == ("_parameters", "_subtype", "_type")
     assert MediaType.__mro__ == (MediaType, object)
     assert MediaTypeFormat.__mro__ == (MediaTypeFormat, object)
+    assert _public(Accept) == ["ranges", "weight"]
+    assert _public(MediaRange) == ["matches", "parameters", "subtype", "type", "weight"]
+    assert _public(AcceptFormat) == sorted(
+        [
+            *CONSTANTS,
+            "ReadRefusal",
+            "WriteRefusal",
+            "max_length",
+            "min_length",
+            *ACCEPT_READS,
+            *ACCEPT_WRITES,
+        ]
+    )
+    assert _public(AcceptFormat.ReadRefusal) == ["length", "syntax"]
+    assert _public(AcceptFormat.WriteRefusal) == ["length", "syntax"]
+    for library_refusal in (AcceptFormat.DEFAULT_READ_REFUSAL, AcceptFormat.DEFAULT_WRITE_REFUSAL):
+        assert _public(library_refusal) == ["length", "syntax"], library_refusal
+    assert inspect.get_annotations(library.AcceptSyntaxError) == {
+        "reason": library.AcceptReason,
+        "index": int,
+    }
+    assert inspect.get_annotations(library.AcceptConstraintError) == {
+        "constraint": library.AcceptConstraint,
+        "bound": int,
+        "count": int,
+    }
+    assert inspect.get_annotations(library.FieldSyntaxError) == {
+        "reason": library.FieldReason,
+        "index": int,
+    }
+    assert library.AcceptSyntaxError.__mro__[1] is library.AcceptParserError
+    assert library.AcceptConstraintError.__mro__[1] is library.AcceptParserError
+    # Neither is a refusal of a media type: a field is no media type, and the grammar reads none.
+    assert library.AcceptParserError.__mro__[1] is ValueError
+    assert library.FieldSyntaxError.__mro__[1] is ValueError
+    for value in (Accept, MediaRange, AcceptFormat):
+        assert value.__mro__ == (value, object)
 
 
 def test_the_reads_take_the_text_by_place_and_the_range_by_either() -> None:
@@ -109,6 +193,29 @@ def test_the_reads_take_the_text_by_place_and_the_range_by_either() -> None:
     ):
         arguments = [p for p in inspect.signature(function).parameters.values() if p.name != "self"]
         assert [p.kind for p in arguments] == [inspect.Parameter.POSITIONAL_ONLY], function
+    for name in ACCEPT_READS:
+        parameters = inspect.signature(getattr(AcceptFormat.STANDARD, name)).parameters
+        assert list(parameters) == ["text", "pos", "endpos"], name
+        assert parameters["text"].kind is inspect.Parameter.POSITIONAL_ONLY
+        assert parameters["endpos"].default == 2**63 - 1
+    for name in FIELD_QUESTIONS:
+        parameters = inspect.signature(getattr(library, name)).parameters
+        assert list(parameters) == ["text", "pos", "endpos"], name
+        assert parameters["text"].kind is inspect.Parameter.POSITIONAL_ONLY
+        assert parameters["pos"].default == 0
+        assert parameters["endpos"].default == 2**63 - 1
+    for function in (
+        *(getattr(library, name) for name in FIELD_ALONE),
+        *(getattr(AcceptFormat, name) for name in ACCEPT_WRITES),
+        MediaRange.matches,
+        Accept.weight,
+    ):
+        arguments = [p for p in inspect.signature(function).parameters.values() if p.name != "self"]
+        assert [p.kind for p in arguments] == [inspect.Parameter.POSITIONAL_ONLY], function
+    accept_options = inspect.signature(AcceptFormat).parameters
+    assert list(accept_options) == ["max_length", "min_length", "read_refusal", "write_refusal"]
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in accept_options.values())
+    assert all(p.default is None for p in accept_options.values())
     options = inspect.signature(MediaTypeFormat).parameters
     assert list(options) == [
         "max_length",
@@ -152,6 +259,9 @@ def test_is_named_where_a_caller_imports_it() -> None:
     for name in ("DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL"):
         value = getattr(MediaTypeFormat, name)
         assert pickle.loads(pickle.dumps(value)) is value
+        value = getattr(AcceptFormat, name)
+        assert pickle.loads(pickle.dumps(value)) is value
+        assert repr(value) == f"AcceptFormat.{name}"
 
 
 def test_every_type_hint_resolves() -> None:
@@ -199,6 +309,40 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(MediaTypeFormat.ReadRefusal.length)["bound"] is int
 
 
+def test_accept_is_documented_and_its_hints_resolve() -> None:
+    assert pickle.loads(pickle.dumps(AcceptFormat.STANDARD)) == AcceptFormat.STANDARD
+    for member in ("ranges", "weight"):
+        assert inspect.getdoc(getattr(Accept, member)), member
+    for member in ("type", "subtype", "parameters", "weight", "matches"):
+        assert inspect.getdoc(getattr(MediaRange, member)), member
+    for member in (*ACCEPT_READS, *ACCEPT_WRITES, "max_length", "min_length"):
+        assert inspect.getdoc(getattr(AcceptFormat, member)), member
+    for protocol in (AcceptFormat.ReadRefusal, AcceptFormat.WriteRefusal):
+        assert inspect.getdoc(protocol)
+        for member in _public(protocol):
+            assert inspect.getdoc(getattr(protocol, member)), member
+    assert get_type_hints(AcceptFormat.read)["return"] is Accept
+    assert get_type_hints(AcceptFormat.try_read)["return"] == Accept | None
+    assert get_type_hints(AcceptFormat.read_media_range)["return"] is MediaRange
+    assert get_type_hints(AcceptFormat.write)["accept"] is Accept
+    assert get_type_hints(AcceptFormat.write_media_range)["media_range"] is MediaRange
+    assert get_type_hints(Accept.weight)["return"] is int
+    assert get_type_hints(Accept.weight)["media_type"] is MediaType
+    assert get_type_hints(_fget(Accept.ranges))["return"] == tuple[MediaRange, ...]
+    assert get_type_hints(_fget(MediaRange.weight))["return"] is int
+    assert get_type_hints(MediaRange.matches)["media_type"] is MediaType
+    for protocol in (AcceptFormat.ReadRefusal, AcceptFormat.WriteRefusal):
+        for member in _public(protocol):
+            hints = get_type_hints(getattr(protocol, member))
+            assert hints["return"] is Exception
+            assert hints["fmt"] is AcceptFormat
+    assert get_type_hints(AcceptFormat.ReadRefusal.syntax)["reason"] == library.AcceptReason
+    assert get_type_hints(AcceptFormat.ReadRefusal.syntax)["index"] is int
+    assert get_type_hints(library.is_tchar)["return"] is bool
+    assert get_type_hints(library.token_end)["return"] is int
+    assert get_type_hints(library.try_parse_quoted_string)["return"] == str | None
+
+
 def test_names_the_values_a_caller_may_meet() -> None:
     assert get_args(library.Reason) == (
         "NO_SLASH",
@@ -216,6 +360,35 @@ def test_names_the_values_a_caller_may_meet() -> None:
         "NO_VALUE",
         "DUPLICATE_PARAMETER",
     )
+    assert get_args(library.FieldReason) == (
+        "NO_OPENING_QUOTE",
+        "UNCLOSED_QUOTE",
+        "QUOTED_PAIR",
+        "QUOTED_CHARACTER",
+        "AFTER_CLOSING_QUOTE",
+        "LEADING_WHITESPACE",
+        "TRAILING_WHITESPACE",
+        "CR_LF_OR_NUL",
+        "CONTROL",
+        "BEYOND_ASCII",
+    )
+    assert get_args(library.AcceptReason) == (
+        "NO_SLASH",
+        "TYPE_LENGTH",
+        "TYPE_CHARACTER",
+        "SUBTYPE_LENGTH",
+        "SUBTYPE_CHARACTER",
+        "TRAILING_WHITESPACE",
+        "SEPARATOR",
+        "PARAMETER_NAME",
+        "UNCLOSED_QUOTE",
+        "QUOTED_PAIR",
+        "QUOTED_CHARACTER",
+        "NO_VALUE",
+        "DUPLICATE_PARAMETER",
+        "WEIGHT",
+    )
+    assert get_args(library.AcceptConstraint) == ("MIN_LENGTH", "MAX_LENGTH")
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
         "MAX_LENGTH",
@@ -251,7 +424,10 @@ def test_the_package_holds_these_private_modules_and_no_other() -> None:
     names = [name for name in names if name != "__pycache__"]
     assert names == [
         "__init__.py",
+        "_accept.py",
+        "_accept_format.py",
         "_errors.py",
+        "_fields.py",
         "_format.py",
         "_media_type.py",
         "_read.py",
