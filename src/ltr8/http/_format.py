@@ -22,6 +22,7 @@ from ._read import (
     SyntaxFault,
     cut,
     is_name,
+    is_str,
     length_fault,
     lower,
     parts_of,
@@ -74,7 +75,8 @@ def refusal(name: str, given: object, methods: tuple[str, ...]) -> None:
 def _names(option: str, given: object) -> frozenset[str] | None:
     if given is None:
         return None
-    if isinstance(given, str | bytes | bytearray | memoryview):
+    # Of the type, and not ``isinstance``, which asks an object's ``__class__``.
+    if issubclass(type(given), str | bytes | bytearray | memoryview):
         raise TypeError(
             f"{option} must be an iterable of str, and a {type(given).__name__} is not read as one"
         )
@@ -82,10 +84,11 @@ def _names(option: str, given: object) -> frozenset[str] | None:
         raise TypeError(f"{option} must be an iterable of str, not {type(given).__name__}")
     names: set[str] = set()
     for position, name in enumerate(given):
-        if not isinstance(name, str):
+        if not is_str(name):
             raise TypeError(f"{option}[{position}] must be a str, not {type(name).__name__}")
-        # A plain str first, so that no method of a subclass is run and none is held.
-        plain = str.__getitem__(name, slice(None))
+        # A plain str first, by ``str``'s own ``__str__``, so that no method of a subclass is run,
+        # its ``__eq__`` and ``__hash__`` among them, and none is held.
+        plain = str.__str__(name)
         if not is_name(plain):
             raise ValueError(f"{option}[{position}] is not a restricted-name")
         if option == "suffixes" and "+" in plain:
