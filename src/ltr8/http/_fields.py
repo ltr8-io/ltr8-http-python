@@ -15,7 +15,7 @@ import sys
 from typing import NamedTuple
 
 from ._errors import FieldReason, field_error
-from ._read import TOKEN, cut, span
+from ._read import TOKEN, cut, is_str, span
 
 _END = sys.maxsize
 _TCHARS = frozenset("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
@@ -40,7 +40,7 @@ class FieldFault(NamedTuple):
 
 
 def _char(char: object) -> str:
-    if not isinstance(char, str):
+    if not is_str(char):
         raise TypeError(f"char must be a str, not {type(char).__name__}")
     if str.__len__(char) != 1:
         raise ValueError(f"char must be one character, and is of {str.__len__(char)}")
@@ -315,7 +315,7 @@ def token_or_quoted_string(value: str, /) -> str:
             beyond ASCII.
         TypeError: if the value is no ``str``.
     """
-    if not isinstance(value, str):
+    if not is_str(value):
         raise TypeError(f"the value must be a str, not {type(value).__name__}")
     size = str.__len__(value)
     held = _run(_QUOTABLE, value, 0, size)
