@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from ltr8.http import MediaTypeFormat, is_media_type_name
+from ltr8.http import MediaType, MediaTypeFormat, is_media_type_name
 
 CALLED: list[str] = []
 
@@ -295,3 +295,43 @@ def test_an_object_that_says_it_is_a_str_is_refused_as_no_str() -> None:
         MediaTypeFormat.STANDARD.read("a/b").parameter(fake)
     with pytest.raises(TypeError, match=r"^types\[0\] must be a str, not _Pretender$"):
         MediaTypeFormat(types=[fake])
+
+
+def _claiming(kind: type, **methods: Any) -> Any:
+    """An object of no ``kind``, whose ``__class__`` says it is one, as ``isinstance`` would ask."""
+
+    def claimed(self: Any) -> type:
+        return kind
+
+    return type(f"Claiming{kind.__name__}", (), {"__class__": property(claimed), **methods})()
+
+
+def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> None:
+    figure = _claiming(int, __index__=lambda self: 5)
+    assert isinstance(figure, int)
+    for name in ("max_length", "min_length"):
+        given: dict[str, Any] = {name: figure}
+        with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
+            MediaTypeFormat(**given)
+    false = _claiming(bool, __bool__=lambda self: False)
+    assert isinstance(false, bool)
+    with pytest.raises(TypeError, match=r"^allow_parameters must be a bool, not Claimingbool$"):
+        MediaTypeFormat(allow_parameters=false)
+    # An iterable that says it is a str is read as the iterable it is, and an object that says it is
+    # a list, and is no iterable, is refused as none.
+    names = _claiming(str, __iter__=lambda self: iter(["text"]))
+    assert isinstance(names, str)
+    assert MediaTypeFormat(types=names).types == frozenset({"text"})
+    nothing = _claiming(list)
+    assert isinstance(nothing, list)
+    with pytest.raises(TypeError, match=r"^types must be an iterable of str, not Claiminglist$"):
+        MediaTypeFormat(types=nothing)
+
+
+def test_an_object_that_says_it_is_a_media_type_or_a_format_is_equal_to_neither() -> None:
+    media_type = MediaTypeFormat.STANDARD.read("a/b")
+    for value, kind in ((media_type, MediaType), (MediaTypeFormat.STANDARD, MediaTypeFormat)):
+        fake = _claiming(kind)
+        assert isinstance(fake, kind)
+        assert not value == fake  # noqa: SIM201 -- the comparison is the question
+        assert value != fake

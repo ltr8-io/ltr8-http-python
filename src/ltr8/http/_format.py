@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Iterable
 from functools import partial
 from operator import index
-from typing import Any, ClassVar, Protocol, TypeVar, final
+from typing import Any, ClassVar, Protocol, TypeVar, cast, final
 
 from ltr8.unicode_units import code_point_length
 
@@ -40,12 +40,14 @@ def whole(name: str, given: object, upper: int) -> int | None:
     """An option of a length as a plain ``int``, or None where it is unset."""
     if given is None:
         return None
-    # A bool is an int in Python, and no number of code points.
-    if not isinstance(given, int) or isinstance(given, bool):
+    # A bool is an int in Python, and no number of code points. The type is asked of the object's
+    # own type, since ``isinstance`` asks its ``__class__``, which may claim another.
+    kind = type(given)
+    if not issubclass(kind, int) or issubclass(kind, bool):
         raise TypeError(f"{name} must be an int, not {type(given).__name__}")
     # A plain int, made before it is compared: an ``int`` subclass may compare as it likes, and an
     # ``IntEnum`` would otherwise be shown and pickled as itself.
-    number = int.__index__(given)
+    number = int.__index__(cast(int, given))
     if number < 0:
         raise ValueError(f"{name} is below 0")
     if number > upper:
@@ -80,10 +82,10 @@ def _names(option: str, given: object) -> frozenset[str] | None:
         raise TypeError(
             f"{option} must be an iterable of str, and a {type(given).__name__} is not read as one"
         )
-    if not isinstance(given, Iterable):
+    if not issubclass(type(given), Iterable):
         raise TypeError(f"{option} must be an iterable of str, not {type(given).__name__}")
     names: set[str] = set()
-    for position, name in enumerate(given):
+    for position, name in enumerate(cast(Iterable[object], given)):
         if not is_str(name):
             raise TypeError(f"{option}[{position}] must be a str, not {type(name).__name__}")
         # A plain str first, by ``str``'s own ``__str__``, so that no method of a subclass is run,
@@ -294,7 +296,8 @@ class MediaTypeFormat:
         write_refusal: WriteRefusal | None = None,
     ) -> None:
         least, most = lengths(max_length, min_length)
-        if allow_parameters is not None and not isinstance(allow_parameters, bool):
+        # ``bool`` has no subclass, and its own type is asked: ``isinstance`` asks ``__class__``.
+        if allow_parameters is not None and type(allow_parameters) is not bool:
             raise TypeError(
                 f"allow_parameters must be a bool, not {type(allow_parameters).__name__}"
             )
@@ -648,7 +651,8 @@ class MediaTypeFormat:
         )
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, MediaTypeFormat):
+        # No class derives from this one, and ``isinstance`` would ask ``other.__class__``.
+        if type(other) is not MediaTypeFormat:
             return NotImplemented
         return self._key() == other._key()
 
