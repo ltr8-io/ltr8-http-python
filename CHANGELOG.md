@@ -23,7 +23,8 @@ port; its patch is this port's own.
   exception to raise. A read refusal is handed the very text, the range read, the format and why; a
   write refusal is handed text and never a `MediaType`, and of a length no text.
   `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's, which raise the errors of
-  1.0.0 with their messages.
+  1.0.0 with their messages. The two protocols are of the module `ltr8.http`, as every public class
+  is, so that a signature, a `repr` and a pickle name `ltr8.http.MediaTypeFormat.ReadRefusal`.
 - `MediaTypeConstraintError.count`: a length refusal holds the count beside the bound, the code
   points of the text or range read, or of the text a write would have written. It is `None` on
   every other constraint, and the message is as it was. It is the fourth of `args`, the break
