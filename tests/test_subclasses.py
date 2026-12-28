@@ -481,6 +481,14 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
         given = {name: figure}
         with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
             AcceptFormat(**given)
+    # An int that says it is a bool is the int it is, and a figure.
+    claimed: Any = type("ClaimingBoolInt", (int,), {"__class__": property(lambda self: bool)})(5)
+    assert isinstance(claimed, bool)
+    for name in ("max_length", "min_length"):
+        held: dict[str, Any] = {name: claimed}
+        fmt = MediaTypeFormat(**held)
+        assert type(getattr(fmt, name)) is int
+        assert getattr(fmt, name) == 5
     false = _claiming(bool, __bool__=lambda self: False)
     assert isinstance(false, bool)
     with pytest.raises(TypeError, match=r"^allow_parameters must be a bool, not Claimingbool$"):
