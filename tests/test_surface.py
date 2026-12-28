@@ -285,7 +285,12 @@ def _public_classes() -> list[type]:
 def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
     classes = _public_classes()
     nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
-    assert nested == {"MediaTypeFormat.ReadRefusal", "MediaTypeFormat.WriteRefusal"}
+    assert nested == {
+        "AcceptFormat.ReadRefusal",
+        "AcceptFormat.WriteRefusal",
+        "MediaTypeFormat.ReadRefusal",
+        "MediaTypeFormat.WriteRefusal",
+    }
     for cls in classes:
         assert cls.__module__ == "ltr8.http", cls.__qualname__
         # The pair finds the class, so that a pickle by reference and a copy give it back.
@@ -296,14 +301,16 @@ def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None
         assert pickle.loads(pickle.dumps(cls)) is cls
         assert copy.copy(cls) is cls
         assert copy.deepcopy(cls) is cls
-    signature = str(inspect.signature(MediaTypeFormat))
-    assert "._" not in signature
-    assert "read_refusal: ltr8.http.MediaTypeFormat.ReadRefusal | None" in signature
-    assert "write_refusal: ltr8.http.MediaTypeFormat.WriteRefusal | None" in signature
-    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
-        get_type_hints(protocol)
-        for method in REFUSALS:
-            assert "return" in get_type_hints(getattr(protocol, method))
+    for fmt, methods in ((MediaTypeFormat, REFUSALS), (AcceptFormat, ["length", "syntax"])):
+        signature = str(inspect.signature(fmt))
+        assert "._" not in signature
+        name = fmt.__qualname__
+        assert f"read_refusal: ltr8.http.{name}.ReadRefusal | None" in signature
+        assert f"write_refusal: ltr8.http.{name}.WriteRefusal | None" in signature
+        for protocol in (fmt.ReadRefusal, fmt.WriteRefusal):
+            get_type_hints(protocol)
+            for method in methods:
+                assert "return" in get_type_hints(getattr(protocol, method))
 
 
 def test_every_type_hint_resolves() -> None:

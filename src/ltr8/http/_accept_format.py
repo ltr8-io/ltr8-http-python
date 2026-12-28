@@ -352,7 +352,8 @@ class AcceptFormat:
         return (self._most, self._least, self._read_refusal, self._write_refusal)
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, AcceptFormat):
+        # No class derives from this one, and ``isinstance`` would ask ``other.__class__``.
+        if type(other) is not AcceptFormat:
             return NotImplemented
         return self._key() == other._key()
 

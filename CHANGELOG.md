@@ -45,7 +45,8 @@ port; its patch is this port's own.
   check beside each. Its options are `max_length`, 1,024 by default and 8,192 at most, and
   `min_length`; its refusals are the caller's or the library's, an `AcceptSyntaxError` or an
   `AcceptConstraintError`, each an `AcceptParserError`, a `ValueError`. A length refusal holds
-  the count beside the bound, in code points, as a media type's does.
+  the count beside the bound, in code points, as a media type's does. A caller's own refusals are
+  objects of `AcceptFormat.ReadRefusal` and `AcceptFormat.WriteRefusal`, of the module `ltr8.http`.
 
 ### Changed
 

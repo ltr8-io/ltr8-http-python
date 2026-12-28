@@ -111,6 +111,8 @@ for _public in (
     Accept,
     AcceptConstraintError,
     AcceptFormat,
+    AcceptFormat.ReadRefusal,
+    AcceptFormat.WriteRefusal,
     AcceptParserError,
     AcceptSyntaxError,
     FieldSyntaxError,

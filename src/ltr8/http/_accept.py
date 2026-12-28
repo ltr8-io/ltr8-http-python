@@ -276,7 +276,8 @@ class MediaRange:
         return (self._type, self._subtype, tuple(self._parameters.items()), self._weight)
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, MediaRange):
+        # No class derives from this one, and ``isinstance`` would ask ``other.__class__``.
+        if type(other) is not MediaRange:
             return NotImplemented
         return self._key() == other._key()
 
@@ -372,7 +373,8 @@ class Accept:
         return f"<Accept {str(self)!r}>"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Accept):
+        # No class derives from this one, and ``isinstance`` would ask ``other.__class__``.
+        if type(other) is not Accept:
             return NotImplemented
         return self._ranges == other._ranges
 

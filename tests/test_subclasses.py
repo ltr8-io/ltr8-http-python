@@ -14,7 +14,9 @@ from typing import Any
 import pytest
 
 from ltr8.http import (
+    Accept,
     AcceptFormat,
+    MediaRange,
     MediaType,
     MediaTypeFormat,
     is_field_name,
@@ -475,6 +477,10 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
         given: dict[str, Any] = {name: figure}
         with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
             MediaTypeFormat(**given)
+    for name in ("max_length", "min_length"):
+        given = {name: figure}
+        with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
+            AcceptFormat(**given)
     false = _claiming(bool, __bool__=lambda self: False)
     assert isinstance(false, bool)
     with pytest.raises(TypeError, match=r"^allow_parameters must be a bool, not Claimingbool$"):
@@ -492,7 +498,14 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
 
 def test_an_object_that_says_it_is_a_media_type_or_a_format_is_equal_to_neither() -> None:
     media_type = MediaTypeFormat.STANDARD.read("a/b")
-    for value, kind in ((media_type, MediaType), (MediaTypeFormat.STANDARD, MediaTypeFormat)):
+    accept = AcceptFormat.STANDARD.read("a/b")
+    for value, kind in (
+        (media_type, MediaType),
+        (MediaTypeFormat.STANDARD, MediaTypeFormat),
+        (accept, Accept),
+        (accept.ranges[0], MediaRange),
+        (AcceptFormat.STANDARD, AcceptFormat),
+    ):
         fake = _claiming(kind)
         assert isinstance(fake, kind)
         assert not value == fake  # noqa: SIM201 -- the comparison is the question
