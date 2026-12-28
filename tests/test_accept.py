@@ -232,6 +232,31 @@ def test_a_write_is_judged_by_the_length_of_the_canonical_text() -> None:
             write("a/b")  # type: ignore[arg-type]
 
 
+def test_a_field_written_past_its_bound_is_written_at_the_greatest_and_reads_back() -> None:
+    # The suite's spelling out of bounds: a field of bare commas within the default maximum, whose
+    # canonical text is past it, is refused by the format that read it, and a format of the
+    # greatest maximum writes it and reads it back to the same ranges.
+    field = ",".join(["a/b"] * 256)
+    assert len(field) == 1023
+    accept = STANDARD.read(field)
+    assert not STANDARD.is_writable(accept)
+    with pytest.raises(AcceptConstraintError) as refused:
+        STANDARD.write(accept)
+    assert refused.value.args[1:] == ("MAX_LENGTH", 1024, 1278)
+    greatest = AcceptFormat(max_length=8192)
+    written = greatest.write(accept)
+    assert written == ", ".join(["a/b"] * 256)
+    assert greatest.read(written) == accept
+    # Where the canonical text is past the greatest maximum, no format writes it.
+    widest = ",".join(["a/b"] * 2048)
+    assert len(widest) == 8191
+    many = greatest.read(widest)
+    assert not greatest.is_writable(many)
+    with pytest.raises(AcceptConstraintError) as past:
+        greatest.write(many)
+    assert past.value.args[1:] == ("MAX_LENGTH", 8192, 10238)
+
+
 def test_a_text_is_written_as_given_where_it_is_read() -> None:
     recording = Recording()
     fmt = AcceptFormat(write_refusal=recording)
