@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from ltr8.http import MediaTypeParser
+from ltr8.http import MediaTypeFormat
 from tests.test_readme import PROSE, README
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,8 +64,8 @@ def test_a_read_holds_what_its_row_states(row: Any) -> None:
     label, text, result, octets = row
     cells = _table()[label]
     assert int(cells[0].replace(",", "")) == octets == len(text)
-    parser = MediaTypeParser(max_length=8192)
-    peak = MEASURE._peak(parser.parse, text)
+    fmt = MediaTypeFormat(max_length=8192)
+    peak = MEASURE._peak(fmt.read, text)
     stated = _kilobytes(cells[COLUMN - 1]) * 1000
     # A figure is stated to three digits or to a tenth of a kilobyte, and is good within 5%.
     assert abs(peak - stated) <= max(0.05 * stated, 300), (label, peak, stated)
@@ -75,20 +75,20 @@ def test_a_read_holds_what_its_row_states(row: Any) -> None:
 def test_the_prose_states_the_multiples_that_the_table_has() -> None:
     worst = next(row for row in ROWS if row.label == MEASURE.DEAREST_LABEL)
     escapes = next(row for row in ROWS if "all escapes" in row.label)
-    parser = MediaTypeParser(max_length=8192)
-    ratio = MEASURE._peak(parser.parse, worst.text) / worst.octets
+    fmt = MediaTypeFormat(max_length=8192)
+    ratio = MEASURE._peak(fmt.read, worst.text) / worst.octets
     stated = re.search(
         r"\*\*The worst memory is (\d+) times the octets\*\* on Python 3\.11 and (\d+) times", PROSE
     )
     assert stated is not None
     assert abs(ratio - int(stated[1 if sys.version_info < (3, 12) else 2])) < 0.6, ratio
-    ratio = MEASURE._peak(parser.parse, escapes.text) / escapes.octets
+    ratio = MEASURE._peak(fmt.read, escapes.text) / escapes.octets
     stated = re.search(r"all escapes holds (\d+) times its octets on 3\.11 and (\d+) times", PROSE)
     assert stated is not None
     assert abs(ratio - int(stated[1 if sys.version_info < (3, 12) else 2])) < 0.6, ratio
-    assert "a long value 1.3 times" in PROSE
+    assert "a long value 1.2 times" in PROSE
     long_value = next(row for row in ROWS if row.label == "One long value")
-    assert round(MEASURE._peak(parser.parse, long_value.text) / long_value.octets, 1) == 1.3
+    assert round(MEASURE._peak(fmt.read, long_value.text) / long_value.octets, 1) == 1.2
 
 
 def test_nothing_that_the_search_tries_peaks_higher_than_the_dearest_text() -> None:
@@ -97,16 +97,16 @@ def test_nothing_that_the_search_tries_peaks_higher_than_the_dearest_text() -> N
     text = MEASURE.shaped(MEASURE.DEAREST)
     assert len(text) == 8_190
     assert text.count(";") == 1_373
-    assert MEASURE._peak(MediaTypeParser(max_length=8192).parse, text) == peak
+    assert MEASURE._peak(MediaTypeFormat(max_length=8192).read, text) == peak
 
 
 def test_what_a_media_type_of_the_dearest_text_keeps_is_what_the_readme_states() -> None:
     text = MEASURE.shaped(MEASURE.DEAREST)
-    parser = MediaTypeParser(max_length=8192)
+    fmt = MediaTypeFormat(max_length=8192)
     gc.collect()
     tracemalloc.start()
     try:
-        kept = parser.parse(text)
+        kept = fmt.read(text)
         held, _ = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()

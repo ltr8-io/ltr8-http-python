@@ -5,9 +5,10 @@ Every module but `__init__.py` is private:
 
 | File | What it holds |
 |---|---|
-| `_read.py` | The read: the range that `pos` and `endpos` give, the options' judgement of the length, the order the contract judges in, the loop over the parameters, and the refusal of a text |
-| `_media_type.py` | `MediaType`, `MediaTypeParser`, and `is_media_type_name` |
-| `_errors.py` | The refusals and the types of their values |
+| `_read.py` | The read: the range that `pos` and `endpos` give, the judgement of the length, the order the contract judges in, the loop over the parameters, and the fault of a text, a plain tuple |
+| `_format.py` | `MediaTypeFormat`: its options, its reads and writes, its refusal protocols and the library's refusals |
+| `_media_type.py` | `MediaType`, its canonical text, and `is_media_type_name` |
+| `_errors.py` | The refusals, their messages, and the types of their values |
 
 **The value is the library's own `MediaType`, which holds the type, the subtype and the parameters
 as plain strings.** Python has no type that holds a media type exactly: `email.headerregistry`
@@ -160,14 +161,16 @@ it. `pyproject.toml` holds the next development version, `1.0.1.dev0`, and no cl
 
 Each is easy to break silently; the test that holds it is named, and was seen to fail with the rule
 broken, but for one: the length's order, the least first, cannot be seen to fail, since a
-`min_length` above the `max_length` makes no parser, so that no text is refused for both.
+`min_length` above the `max_length` makes no format, so that no text is refused for both.
 
 - **Every case of the suite is asked, and passes**: 3,159 at the pin, of which 2,849 are run and
   310, the cases of `octets` (the port lacks that capability), are skipped, with the count of each
   file asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). Each is asked of the plain read, of a parser made with its
-  options or with none, of the read that answers None, of the one that answers whether, of a range
-  of a larger text, of the judgement of the value by the options, and of the writer
+  `::test_asks_every_case_there_is`). Each is asked of the format made with its options and, where
+  it sets none, of `MediaTypeFormat.STANDARD`: of each read, to a media type, through a value
+  function and of the text as given, of one with the caller's refusal, of the read that answers
+  None, of the one that answers whether, and of a range of a larger text; and of each write, of the
+  media type read, of the text as given and of its parts, which refuse as the read refuses
   (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case is never changed to fit the
   port. The two cases of an option below 0 are run, and each is refused.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
@@ -185,9 +188,15 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   refused text planted as accepted and the other way, in each option and in the last name of a
   list (`::test_finds_each_member_of_a_value_wrong`, `::test_finds_a_wrong_option`,
   `::test_finds_each_option_of_a_list_wrong_at_its_last_name`,
-  `::test_finds_options_that_admit_something_and_a_parser_that_is_made_of_none`), and a library that
+  `::test_finds_options_that_admit_something_and_a_format_that_is_made_of_none`), and a library that
   is wrong in what no case plants is found too
   (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`).
+- **The count of a length refusal is compared exactly**, of a read and of a write: the code points
+  of the case's text or the range read, of the text as given to `write_str`, and of the case's
+  written text where a media type read is written under a bound one past its length on either
+  side, with the bound. A count planted one more and one less in the library's own refusal fails
+  the runner, of a read and of a write
+  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many
@@ -201,9 +210,9 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
 - **The default is 1,024 and the upper bound 8,192**, each read and refused one code point
   beyond (`test_limits.py::test_the_default_admits_1024_code_points_and_refuses_one_more`,
   `::test_the_upper_bound_is_8192_code_points_and_no_more`). Options that admit nothing make no
-  parser, each rule once, with its message
+  format, each rule once, with its message
   (`test_options.py::
-  test_options_that_admit_nothing_make_no_parser_each_rule_once_with_its_message`).
+  test_options_that_admit_nothing_make_no_format_each_rule_once_with_its_message`).
 - **A text over the limit is refused without a look at it or a copy of it**, whatever its size
   (`test_limits.py::test_a_text_over_the_limit_is_refused_without_a_look_at_it_or_a_copy`), and a
   text within the limit that is beyond ASCII is counted with no copy
@@ -275,17 +284,27 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   changes no answer and is not copied (`test_ranges.py`, in each of its tests).
 - **An option is a whole number, and a `bool` is none**, made a plain `int` before it is compared
   (`test_options.py::test_an_option_is_made_a_plain_int_before_it_is_compared`,
-  `::test_an_option_that_is_of_a_wrong_type_is_a_type_error`). A parser holds plain values and not
+  `::test_an_option_that_is_of_a_wrong_type_is_a_type_error`). A format holds plain values and not
   the caller's objects, is equal to another of the same options, hashes alike, pickles whole and is
-  immutable (`::test_a_parser_holds_plain_values_and_not_the_callers_objects`,
-  `::test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
-  `::test_a_parser_is_immutable`). Every option is by keyword
+  immutable (`::test_a_format_holds_plain_values_and_not_the_callers_objects`,
+  `::test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
+  `::test_a_format_is_immutable`). Every option is by keyword
   (`::test_every_option_is_by_keyword`).
-- **Two parsers made of the same options, once resolved, are equal**, and equal parsers answer
+- **Two formats made of the same options, once resolved, are equal**, and equal formats answer
   every text alike, with one hash, one `repr` and one pickle, whatever order, case, repeats or
-  iterable the names came in, and an option given what unset is is no option. Many names are held
-  in ascending order, which a set's order would break (`test_options.py::
-  test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
+  iterable the names came in, and an option given what unset is is no option. Many names are shown
+  and pickled in ascending order, which a set's order would break (`test_options.py::
+  test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
+  `::test_many_names_are_shown_and_pickled_in_ascending_order_whatever_order_they_came_in`).
+- **No method of a `str` subclass is called by a read, a write or a check**, nor any attribute of
+  it asked: a subclass that records each call of its own is read and written as the plain `str`,
+  whole and in a range, accepted and refused for each reason, length and option
+  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`). A name of
+  an option is made a plain `str` by `str.__str__`, so that a subclass whose `__eq__` and
+  `__hash__` lie is held as the name it holds
+  (`::test_a_name_of_an_option_is_judged_as_the_plain_str_it_holds`). A type is asked of `type`,
+  and never of `isinstance`, which asks an object's `__class__`
+  (`::test_an_object_that_says_it_is_a_str_is_refused_as_no_str`).
 - **No method of a `str` subclass is run by an option or a read**: a name of `suffixes` is judged
   for a `+` as the plain `str` it is (`test_options.py::
   test_no_method_of_a_str_subclass_in_an_option_is_run`), a text's code points are counted
@@ -293,18 +312,33 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   (`test_media_type.py::test_a_loud_text_beyond_ascii_is_counted_without_a_method_of_its_own`), and
   `parameter()` folds every capital of ASCII, `A` to `Z`
   (`::test_a_parameter_is_found_by_each_upper_case_letter_of_ascii`).
-- **Neither class can be subclassed**, and `violation` reads the private fields
+- **Neither class can be subclassed**, and a write reads the private fields
   (`test_options.py::test_neither_class_can_be_subclassed_at_runtime` and
-  `::test_violation_reads_the_fields_and_not_the_properties`).
+  `::test_a_write_reads_the_fields_and_not_the_properties`).
 - **Nothing keeps the text read or a refusal of it**, by a weak reference to a `str` subclass,
   with the collector off
   (`test_media_type.py::test_nothing_keeps_the_text_that_was_read_or_refused`).
 - **The options on the media type are judged after the text, in the order `allow_parameters`,
-  `types`, `suffixes`**, a list is a set, and `violation` names the value's option and never a
-  length
+  `types`, `suffixes`**, and a list is a set. A write of a media type judges the length of its
+  canonical text, counted and not made, and then the options on the value
   (`test_options.py::test_the_options_are_judged_in_order_and_the_first_broken_is_named`,
   `::test_a_list_is_a_set`,
-  `::test_violation_judges_a_value_by_the_value_options_and_not_the_lengths`).
+  `::test_a_write_judges_a_value_by_the_length_of_its_canonical_text_and_then_the_options`).
+- **A refusal of the caller's is handed the very text, the range held to it, the format and why**,
+  and is called only where a read or a write refuses: a quiet read, the check and each
+  `is_writable_*` make no exception and call no refusal; a write refusal is handed text and never a
+  `MediaType`, and of a length no text
+  (`test_format.py::test_a_read_refusal_is_handed_the_very_text_the_range_the_format_and_why`,
+  `::test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception`,
+  `::test_a_write_refusal_is_handed_text_and_never_the_media_type`).
+- **What a format reads, it writes**, and its canonical text reads back to it; it is refused only
+  where it is shorter than `min_length`, and is never longer than the text read
+  (`test_format.py::test_what_a_format_reads_it_writes_and_reads_back_but_for_the_least_length`,
+  `::test_a_refused_write_answers_nothing_and_a_written_text_reads_back`). Parts that no read hands
+  a value function are a `ValueError` of their own, after the length
+  (`::test_parts_that_no_read_hands_are_a_value_error_after_the_length`).
+- **A caller binds each type by shape alone**: one read of a text and one write for `MediaType`
+  and for `str` (`test_format.py::test_a_caller_binds_each_type_by_shape`).
 - **Every type hint of a public class and function resolves**
   (`test_surface.py::test_every_type_hint_resolves`). No module has
   `from __future__ import annotations` (`::test_no_module_postpones_its_annotations`).
@@ -328,22 +362,28 @@ These are this port's own choices, in Python's idiom.
   code points. The length of a text is its code points, a lone surrogate one, as ltr8-unicode-units
   counts a `str`'s range, so that every port refuses the same texts. A text is never encoded to be
   counted.
-- An option is unset where it is `None`, and a 0 is a number. A parser holds its options resolved:
+- The reads and writes are a format's, `MediaTypeFormat`, as the other ports' are; its
+  constructor is the builder, and `MediaTypeFormat.STANDARD` is the format of no option. A read
+  answers a fault as a plain tuple, and only the raising read makes it the exception its refusal
+  answers, raised outside any `except` block.
+- An option is unset where it is `None`, and a 0 is a number. A format holds its options resolved:
   each length and `allow_parameters` at its value where unset, and each list folded, without a
-  repeat and sorted. Equality, hash, `repr`, pickle and the properties follow that, so two parsers
-  made of the same options, once resolved, are equal (`test_options.py::
-  test_two_parsers_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
+  repeat, a `frozenset`. Equality, hash, `repr`, pickle and the properties follow that, `repr` and
+  pickle with the names in order, so two formats made of the same options, once resolved, are
+  equal (`test_options.py::
+  test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`).
 - Neither class can be subclassed, at run time: `__init_subclass__` raises `TypeError`, since
-  `@final` binds a type checker alone and a subclass could change what `violation` and `==` read.
-  `violation` reads the private fields.
+  `@final` binds a type checker alone and a subclass could change what a write and `==` read. A
+  write reads the private fields.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
   is its option's name in upper case. **`index` is `int | None`, and `None` for `NO_SLASH`
   alone**: -1 would be an index in Python, where `text[-1]` is the last character.
 - **A refusal by an option holds no media type** and no text: a media type holds the text's
   parameters, so it is as unsafe to log as the text. A caller reads the text with no
-  option on the media type and asks `parser.violation(media_type)`.
-- `try_parse` answers None for every refusal, and only for a refusal: a wrong type still raises.
-  `is_valid` is `try_parse(...) is not None`.
+  option on the media type and asks `fmt.is_writable(media_type)`, or gives a refusal
+  of its own, which is handed the text and where the parts stand.
+- `try_read` answers None for every refusal, and only for a refusal: a wrong type still
+  raises. `is_valid` answers what `try_read(...) is not None` would, and makes no value.
 - The loop over the parameters is Python's, one step for each, and each step reads a run in C. A
   repeated name is found in a dictionary. The parameters are sorted once.
 - A value is a token as written and a quoted string without its quotes; the escapes of a quoted

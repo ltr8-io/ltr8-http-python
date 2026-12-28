@@ -41,25 +41,26 @@ import pathlib
 import sys
 
 import ltr8.http
-from ltr8.http import MediaType, MediaTypeParser, MediaTypeSyntaxError
+from ltr8.http import MediaTypeFormat, MediaTypeSyntaxError
 
 installed = pathlib.Path(ltr8.http.__file__).resolve()
 if not installed.is_relative_to(pathlib.Path(sys.prefix).resolve()):
     sys.exit(f"imported from {installed}, not from the environment")
 
-media_type = MediaType.parse('Text/HTML; Charset="UTF-8"')
+STANDARD = MediaTypeFormat.STANDARD
+media_type = STANDARD.read('Text/HTML; Charset="UTF-8"')
 if (media_type.type, media_type.subtype, dict(media_type.parameters)) != (
     "text",
     "html",
     {"charset": "utf-8"},
 ):
     sys.exit(f"wrong parts {media_type!r}")
-if str(media_type) != "text/html;charset=utf-8":
+if STANDARD.write(media_type) != "text/html;charset=utf-8":
     sys.exit(f"wrong text {str(media_type)!r}")
-if MediaTypeParser(max_length=3).is_valid("a/b;c=d"):
+if MediaTypeFormat(max_length=3).is_valid("a/b;c=d"):
     sys.exit("a text past max_length was read")
 try:
-    MediaType.parse("text/plain;a=1;A=2")
+    STANDARD.read("text/plain;a=1;A=2")
 except MediaTypeSyntaxError as error:
     if (error.reason, error.index) != ("DUPLICATE_PARAMETER", 15):
         sys.exit(f"refused for {error.reason} at {error.index}")

@@ -20,12 +20,12 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "src"))
 
 from ltr8.http import (
     MediaTypeConstraintError,
-    MediaTypeParser,
+    MediaTypeFormat,
     MediaTypeSyntaxError,
 )
 
 SIZE = 8192
-PARSER = MediaTypeParser(max_length=SIZE)
+FORMAT = MediaTypeFormat(max_length=SIZE)
 # Every character that a parameter name may be made of, once its case is folded: 51 of them,
 # in descending order of their code points.
 NAME_CHARACTERS = sorted(
@@ -128,7 +128,7 @@ def search() -> tuple[int, Shape, int | None]:
     texts: list[tuple[int, Shape, int | None]] = []
     for shape in shapes:
         text = shaped(shape)
-        texts.append((_peak(PARSER.parse, text), shape, None))
+        texts.append((_peak(FORMAT.read, text), shape, None))
     # The twenty dearest at the greatest length, with the counts on either side of each growth.
     texts.sort(key=lambda found: -found[0])
     best = texts[0]
@@ -137,7 +137,7 @@ def search() -> tuple[int, Shape, int | None]:
         for growth in GROWTHS:
             for count in (growth - 1, growth, growth + 1):
                 if count < held:
-                    peak = _peak(PARSER.parse, shaped(shape, count=count))
+                    peak = _peak(FORMAT.read, shaped(shape, count=count))
                     if peak > best[0]:
                         best = (peak, shape, count)
     return best
@@ -147,7 +147,7 @@ DEAREST_LABEL = "1,373 parameters, 51 names of one character and then of two, va
 
 
 class Row(NamedTuple):
-    """A text, what the parser answers to it and how many octets it has, as the README states."""
+    """A text, what the format answers to it and how many octets it has, as the README states."""
 
     label: str
     text: str
@@ -240,7 +240,7 @@ def _peak(read: Callable[[str], object], text: str) -> int:
 
 def _result(text: str) -> str:
     try:
-        PARSER.parse(text)
+        FORMAT.read(text)
     except MediaTypeSyntaxError as error:
         return f"{error.reason} at {error.index}"
     except MediaTypeConstraintError as error:
@@ -259,8 +259,8 @@ def main() -> None:
         assert len(row.text) == row.octets, row.label
         result = _result(row.text)
         assert result == row.result, (row.label, result)
-        micros = _time(PARSER.try_parse, row.text) * 1e6
-        peak = _peak(PARSER.parse, row.text)
+        micros = _time(FORMAT.try_read, row.text) * 1e6
+        peak = _peak(FORMAT.read, row.text)
         print(
             f"{row.label[:56]:56} {row.octets:6} {result:28} {micros:7.1f} us {peak:8} "
             f"{peak / row.octets:8.1f}"

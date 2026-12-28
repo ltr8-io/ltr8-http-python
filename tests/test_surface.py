@@ -1,5 +1,6 @@
 """What the library publishes, so that a name is added or removed only on purpose."""
 
+import copy
 import inspect
 import pathlib
 import pickle
@@ -8,11 +9,17 @@ from typing import Any, get_args, get_type_hints
 
 import ltr8
 import ltr8.http as library
-from ltr8.http import MediaType, MediaTypeParser
+from ltr8.http import MediaType, MediaTypeFormat
 
 # These are types of values, and have no name of their own to be shown or pickled by.
 ALIASES = {"Constraint", "Reason"}
-READS = ["is_valid", "parse", "try_parse"]
+READS = ["is_valid", "read", "read_str", "try_read", "try_read_str"]
+VALUE_READS = ["read_value", "try_read_value"]
+WRITES = ["is_writable", "is_writable_str", "write", "write_str"]
+VALUE_WRITES = ["is_writable_value", "write_value"]
+OPTIONS = ["allow_parameters", "max_length", "min_length", "suffixes", "types"]
+CONSTANTS = ["DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL", "STANDARD"]
+REFUSALS = ["constraint", "length", "syntax"]
 
 
 def _public(value: object) -> list[str]:
@@ -29,7 +36,7 @@ def test_publishes_these_names() -> None:
         "Constraint",
         "MediaType",
         "MediaTypeConstraintError",
-        "MediaTypeParser",
+        "MediaTypeFormat",
         "MediaTypeParserError",
         "MediaTypeSyntaxError",
         "Reason",
@@ -40,20 +47,23 @@ def test_publishes_these_names() -> None:
 
 
 def test_publishes_these_members() -> None:
-    assert _public(MediaType) == sorted(
-        ["parameter", "parameters", "subtype", "suffix", "type", *READS]
-    )
-    assert _public(MediaTypeParser) == sorted(
+    assert _public(MediaType) == ["parameter", "parameters", "subtype", "suffix", "type"]
+    assert _public(MediaTypeFormat) == sorted(
         [
-            "allow_parameters",
-            "max_length",
-            "min_length",
-            "suffixes",
-            "types",
-            "violation",
+            *CONSTANTS,
+            "ReadRefusal",
+            "WriteRefusal",
+            *OPTIONS,
             *READS,
+            *VALUE_READS,
+            *WRITES,
+            *VALUE_WRITES,
         ]
     )
+    assert _public(MediaTypeFormat.ReadRefusal) == REFUSALS
+    assert _public(MediaTypeFormat.WriteRefusal) == REFUSALS
+    for refusal in (MediaTypeFormat.DEFAULT_READ_REFUSAL, MediaTypeFormat.DEFAULT_WRITE_REFUSAL):
+        assert _public(refusal) == _public(type(refusal)) == REFUSALS, refusal
     assert inspect.get_annotations(library.MediaTypeSyntaxError) == {
         "reason": library.Reason,
         "index": int | None,
@@ -61,6 +71,7 @@ def test_publishes_these_members() -> None:
     assert inspect.get_annotations(library.MediaTypeConstraintError) == {
         "constraint": library.Constraint,
         "bound": int | None,
+        "count": int | None,
     }
     assert _public(library.MediaTypeParserError) == ["add_note", "args", "with_traceback"]
     assert library.MediaTypeSyntaxError.__mro__[1] is library.MediaTypeParserError
@@ -68,27 +79,54 @@ def test_publishes_these_members() -> None:
     assert library.MediaTypeParserError.__mro__[1] is ValueError
     assert MediaType.__slots__ == ("_parameters", "_subtype", "_type")
     assert MediaType.__mro__ == (MediaType, object)
-    assert MediaTypeParser.__mro__ == (MediaTypeParser, object)
+    assert MediaTypeFormat.__mro__ == (MediaTypeFormat, object)
 
 
 def test_the_reads_take_the_text_by_place_and_the_range_by_either() -> None:
+    standard = MediaTypeFormat.STANDARD
     for name in READS:
-        parameters = inspect.signature(getattr(MediaType, name)).parameters
+        parameters = inspect.signature(getattr(standard, name)).parameters
         assert list(parameters) == ["text", "pos", "endpos"], name
         assert parameters["text"].kind is inspect.Parameter.POSITIONAL_ONLY
         assert parameters["pos"].default == 0
         assert parameters["endpos"].default == 2**63 - 1
         assert parameters["pos"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
-        parameters = inspect.signature(getattr(MediaTypeParser(), name)).parameters
-        assert list(parameters) == ["text", "pos", "endpos"], name
-        assert parameters["text"].kind is inspect.Parameter.POSITIONAL_ONLY
-    for function in (library.is_media_type_name, MediaType.parameter, MediaTypeParser.violation):
+        assert parameters["endpos"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    for name in VALUE_READS:
+        parameters = inspect.signature(getattr(standard, name)).parameters
+        assert list(parameters) == ["text", "value", "pos", "endpos"], name
+        assert [parameters[p].kind for p in ("text", "value")] == [
+            inspect.Parameter.POSITIONAL_ONLY
+        ] * 2
+        assert parameters["pos"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
+    for name in VALUE_WRITES:
+        parameters = inspect.signature(getattr(standard, name)).parameters
+        assert list(parameters) == ["text", "pos", "endpos", "slash", "subtype_end"], name
+        assert {p.kind for p in parameters.values()} == {inspect.Parameter.POSITIONAL_ONLY}
+    for function in (
+        library.is_media_type_name,
+        MediaType.parameter,
+        *(getattr(MediaTypeFormat, name) for name in WRITES),
+    ):
         arguments = [p for p in inspect.signature(function).parameters.values() if p.name != "self"]
         assert [p.kind for p in arguments] == [inspect.Parameter.POSITIONAL_ONLY], function
-    options = inspect.signature(MediaTypeParser).parameters
-    assert list(options) == ["max_length", "min_length", "allow_parameters", "types", "suffixes"]
+    options = inspect.signature(MediaTypeFormat).parameters
+    assert list(options) == [
+        "max_length",
+        "min_length",
+        "allow_parameters",
+        "types",
+        "suffixes",
+        "read_refusal",
+        "write_refusal",
+    ]
     assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in options.values())
     assert all(p.default is None for p in options.values())
+    # A refusal's methods are called by position.
+    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
+        for name in REFUSALS:
+            arguments = list(inspect.signature(getattr(protocol, name)).parameters.values())
+            assert {p.kind for p in arguments[1:]} == {inspect.Parameter.POSITIONAL_ONLY}
 
 
 def test_is_named_where_a_caller_imports_it() -> None:
@@ -98,14 +136,64 @@ def test_is_named_where_a_caller_imports_it() -> None:
             assert value.__module__ == "ltr8.http", name
             assert pickle.loads(pickle.dumps(value)) is value
             assert inspect.getdoc(value), name
-    for member in (*READS, "parameter"):
+    for member in ("type", "subtype", "parameters", "suffix", "parameter"):
         assert inspect.getdoc(getattr(MediaType, member)), member
-    for member in (*READS, "violation"):
-        assert inspect.getdoc(getattr(MediaTypeParser, member)), member
-    for member in ("type", "subtype", "parameters", "suffix"):
-        assert inspect.getdoc(getattr(MediaType, member)), member
-    for member in ("max_length", "min_length", "allow_parameters", "types", "suffixes"):
-        assert inspect.getdoc(getattr(MediaTypeParser, member)), member
+    for member in (*READS, *VALUE_READS, *WRITES, *VALUE_WRITES, *OPTIONS):
+        assert inspect.getdoc(getattr(MediaTypeFormat, member)), member
+    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
+        assert inspect.getdoc(protocol)
+        for member in _public(protocol):
+            assert inspect.getdoc(getattr(protocol, member)), member
+    # The library's refusals are shown and pickled by the names a caller reaches them by.
+    for name in CONSTANTS:
+        value = getattr(MediaTypeFormat, name)
+        assert pickle.loads(pickle.dumps(value)) == value
+    assert repr(MediaTypeFormat.DEFAULT_READ_REFUSAL) == "MediaTypeFormat.DEFAULT_READ_REFUSAL"
+    assert repr(MediaTypeFormat.DEFAULT_WRITE_REFUSAL) == "MediaTypeFormat.DEFAULT_WRITE_REFUSAL"
+    for name in ("DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL"):
+        value = getattr(MediaTypeFormat, name)
+        assert pickle.loads(pickle.dumps(value)) is value
+
+
+def _public_classes() -> list[type]:
+    """Every class of the surface, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in sorted(library.__all__)]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
+    assert nested == {"MediaTypeFormat.ReadRefusal", "MediaTypeFormat.WriteRefusal"}
+    for cls in classes:
+        assert cls.__module__ == "ltr8.http", cls.__qualname__
+        # The pair finds the class, so that a pickle by reference and a copy give it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    signature = str(inspect.signature(MediaTypeFormat))
+    assert "._" not in signature
+    assert "read_refusal: ltr8.http.MediaTypeFormat.ReadRefusal | None" in signature
+    assert "write_refusal: ltr8.http.MediaTypeFormat.WriteRefusal | None" in signature
+    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
+        get_type_hints(protocol)
+        for method in REFUSALS:
+            assert "return" in get_type_hints(getattr(protocol, method))
 
 
 def test_every_type_hint_resolves() -> None:
@@ -132,11 +220,25 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(_fget(MediaType.parameters))["return"] == Mapping[str, str]
     assert get_type_hints(_fget(MediaType.suffix))["return"] == str | None
     assert get_type_hints(_fget(MediaType.type))["return"] is str
-    assert get_type_hints(MediaTypeParser.parse)["return"] is MediaType
-    assert get_type_hints(MediaTypeParser.try_parse)["return"] == MediaType | None
-    assert get_type_hints(MediaTypeParser.violation)["return"] == library.Constraint | None
-    assert get_type_hints(MediaTypeParser.__init__)["max_length"] == int | None
-    assert get_type_hints(_fget(MediaTypeParser.types))["return"] == tuple[str, ...] | None
+    assert get_type_hints(MediaTypeFormat.read)["return"] is MediaType
+    assert get_type_hints(MediaTypeFormat.try_read)["return"] == MediaType | None
+    assert get_type_hints(MediaTypeFormat.read_str)["return"] is str
+    assert get_type_hints(MediaTypeFormat.write)["return"] is str
+    assert get_type_hints(MediaTypeFormat.write)["media_type"] is MediaType
+    assert get_type_hints(MediaTypeFormat.write_value)["return"] is str
+    assert get_type_hints(MediaTypeFormat.is_writable)["return"] is bool
+    assert get_type_hints(MediaTypeFormat.__init__)["max_length"] == int | None
+    assert get_type_hints(MediaTypeFormat.__init__)["allow_parameters"] == bool | None
+    assert get_type_hints(_fget(MediaTypeFormat.types))["return"] == frozenset[str] | None
+    assert get_type_hints(_fget(MediaTypeFormat.max_length))["return"] is int
+    assert get_type_hints(_fget(MediaTypeFormat.allow_parameters))["return"] is bool
+    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
+        for member in _public(protocol):
+            hints = get_type_hints(getattr(protocol, member))
+            assert hints["return"] is Exception
+            assert hints["fmt"] is MediaTypeFormat
+    assert get_type_hints(MediaTypeFormat.ReadRefusal.syntax)["index"] == int | None
+    assert get_type_hints(MediaTypeFormat.ReadRefusal.length)["bound"] is int
 
 
 def test_names_the_values_a_caller_may_meet() -> None:
@@ -192,6 +294,7 @@ def test_the_package_holds_these_private_modules_and_no_other() -> None:
     assert names == [
         "__init__.py",
         "_errors.py",
+        "_format.py",
         "_media_type.py",
         "_read.py",
         "py.typed",

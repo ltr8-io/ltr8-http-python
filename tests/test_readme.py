@@ -13,7 +13,8 @@ from typing import Any
 import pytest
 
 import ltr8.http as library
-from ltr8.http import MediaType, MediaTypeParser
+from ltr8.http import MediaTypeFormat
+from tests import STANDARD
 
 README = (Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8")
 # The prose as one line, which is wrapped.
@@ -47,7 +48,7 @@ def test_the_examples_answer_as_written() -> None:
     # One after another, as a reader meets them, so a later one uses the names of an earlier.
     names: dict[str, Any] = {"check": check}
     blocks = _BLOCK.findall(README)
-    assert len(blocks) == README.count("```python") == 6
+    assert len(blocks) == README.count("```python") == 7
     stated = 0
     for indent, block in blocks:
         source = "".join(line.removeprefix(indent) for line in block.splitlines(keepends=True))
@@ -57,7 +58,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 19
+    assert stated == 25
 
 
 def test_names_every_public_name() -> None:
@@ -72,18 +73,18 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "it runs the 7 cases of one" in PROSE
     assert "It runs 2,849 and skips 310" in PROSE
     # The figures are those the library holds.
-    assert MediaTypeParser(max_length=8192).max_length == 8192
+    assert MediaTypeFormat(max_length=8192).max_length == 8192
     with pytest.raises(ValueError, match="above 8192"):
-        MediaTypeParser(max_length=8193)
+        MediaTypeFormat(max_length=8193)
     with pytest.raises(ValueError, match="is 0, and admits nothing"):
-        MediaTypeParser(max_length=0)
-    assert MediaType.parse("a/b;c=" + "d" * 1018)
+        MediaTypeFormat(max_length=0)
+    assert STANDARD.read("a/b;c=" + "d" * 1018)
     assert len("a/\U000000e9") == 3
     assert "`a/` and U+00E9 are of 3 code points" in PROSE
     assert "a lone surrogate and a character beyond U+FFFF each count one" in PROSE
-    assert MediaTypeParser(min_length=4).try_parse("a/" + chr(0xD800)) is None
-    assert MediaTypeParser(min_length=3).try_parse("a/" + chr(0xD800)) is None  # refused, not short
-    assert MediaTypeParser(min_length=1024).min_length == 1024
+    assert MediaTypeFormat(min_length=4).try_read("a/" + chr(0xD800)) is None
+    assert MediaTypeFormat(min_length=3).try_read("a/" + chr(0xD800)) is None  # refused, not short
+    assert MediaTypeFormat(min_length=1024).min_length == 1024
 
 
 def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> None:
@@ -93,21 +94,21 @@ def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> Non
     assert sys.version_info >= (3, 11)
     assert "it is a `TypeError`" in PROSE
     with pytest.raises(TypeError):
-        MediaTypeParser(max_length=True)
+        MediaTypeFormat(max_length=True)
     # The claims of the rules a newcomer meets.
-    assert MediaType.is_valid("text/plain;")
-    assert MediaType.is_valid("text/plain;;a=b")
-    assert not MediaType.is_valid("text/plain ")
-    assert not MediaType.is_valid("text/a:b")
-    assert MediaType.parse("a/b;title*=x").parameters == {"title*": "x"}
-    assert not MediaType.is_valid("a/b;a=1;A=2")
-    assert not MediaType.is_valid("text/*")
-    assert not MediaType.is_valid("*/*")
-    assert MediaType.parse("a/b+").suffix == ""
-    assert MediaTypeParser(suffixes=["json"]).is_valid("application/json")
-    assert MediaTypeParser(suffixes=["json"]).is_valid("a/b+json")
-    assert MediaType.parse('a/b;c="\\\\"').parameters == {"c": "\\"}
-    assert str(MediaType.parse('a/b;c="x y"')) == 'a/b;c="x y"'
+    assert STANDARD.is_valid("text/plain;")
+    assert STANDARD.is_valid("text/plain;;a=b")
+    assert not STANDARD.is_valid("text/plain ")
+    assert not STANDARD.is_valid("text/a:b")
+    assert STANDARD.read("a/b;title*=x").parameters == {"title*": "x"}
+    assert not STANDARD.is_valid("a/b;a=1;A=2")
+    assert not STANDARD.is_valid("text/*")
+    assert not STANDARD.is_valid("*/*")
+    assert STANDARD.read("a/b+").suffix == ""
+    assert MediaTypeFormat(suffixes=["json"]).is_valid("application/json")
+    assert MediaTypeFormat(suffixes=["json"]).is_valid("a/b+json")
+    assert STANDARD.read('a/b;c="\\\\"').parameters == {"c": "\\"}
+    assert str(STANDARD.read('a/b;c="x y"')) == 'a/b;c="x y"'
 
 
 def test_states_each_figure_of_the_costs_it_names() -> None:

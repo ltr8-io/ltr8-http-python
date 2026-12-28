@@ -13,7 +13,8 @@ import pytest
 
 import ltr8.http._media_type as media_type_module
 import ltr8.http._read as read_module
-from ltr8.http import MediaType, MediaTypeSyntaxError, is_media_type_name
+from ltr8.http import MediaTypeSyntaxError, is_media_type_name
+from tests import STANDARD
 
 _REGISTRY = HeaderRegistry()
 
@@ -25,7 +26,7 @@ def _host(text: str) -> tuple[str, dict[str, str], int]:
 
 def _reason(text: str) -> tuple[str, int | None]:
     with pytest.raises(MediaTypeSyntaxError) as raised:
-        MediaType.parse(text)
+        STANDARD.read(text)
     return raised.value.reason, raised.value.index
 
 
@@ -59,12 +60,12 @@ def test_the_hosts_header_reader_takes_what_the_library_refuses() -> None:
 def test_the_hosts_header_reader_refuses_or_notes_what_the_library_reads() -> None:
     # An empty parameter is a media type of RFC 9110, and the host notes a defect.
     assert _host("text/html;;a=b")[2] >= 1
-    assert MediaType.parse("text/html;;a=b").parameters == {"a": "b"}
+    assert STANDARD.read("text/html;;a=b").parameters == {"a": "b"}
     # The host does not fold the value of charset.
     assert _host("text/html;charset=UTF-8")[1] == {"charset": "UTF-8"}
-    assert MediaType.parse("text/html;charset=UTF-8").parameters == {"charset": "utf-8"}
+    assert STANDARD.read("text/html;charset=UTF-8").parameters == {"charset": "utf-8"}
     # The host reads the whole name of RFC 2231 apart; the library reads a token.
-    assert MediaType.parse("a/b;title*=x").parameters == {"title*": "x"}
+    assert STANDARD.read("a/b;title*=x").parameters == {"title*": "x"}
     # And it writes no one spelling, nor says why or where.
     assert not hasattr(_REGISTRY("Content-Type", "a/b"), "reason")
 
@@ -180,8 +181,8 @@ def test_a_character_is_judged_against_ascii_and_never_by_the_hosts_classes() ->
         assert _reason(f"{letter}/b")[0] == "TYPE_CHARACTER"
         assert _reason(f"a/b;c=d{letter}")[0] == "SEPARATOR"
     # A parameter of the Kelvin sign is not ``k``.
-    assert MediaType.parse("a/b;k=1").parameter("\U0000212a") is None
-    assert "\U0000212a".lower() in MediaType.parse("a/b;k=1").parameters
+    assert STANDARD.read("a/b;k=1").parameter("\U0000212a") is None
+    assert "\U0000212a".lower() in STANDARD.read("a/b;k=1").parameters
 
 
 def test_a_line_end_after_a_name_is_no_end_of_the_text() -> None:
@@ -206,7 +207,7 @@ def test_the_hosts_whitespace_is_not_the_grammars() -> None:
         assert _reason(f"a/b;{space}")[0] == "PARAMETER_NAME"
         assert _reason(f'a/b;c="{space}"')[0] == "QUOTED_CHARACTER"
     # A space and a tab are, and only they.
-    assert MediaType.parse("a/b \t; \t c=d \t;\t").parameters == {"c": "d"}
+    assert STANDARD.read("a/b \t; \t c=d \t;\t").parameters == {"c": "d"}
     assert _reason("a/b\x1f")[0] == "SUBTYPE_CHARACTER"
 
 
@@ -215,6 +216,6 @@ def test_a_number_of_the_text_is_never_made() -> None:
     # ASCII's letters; the library makes no ``int`` of a text and folds a validated ASCII name.
     assert int("\U00000661\U00000662") == 12
     with pytest.raises(MediaTypeSyntaxError):
-        MediaType.parse("a/b;c=1\U00000661")
-    assert MediaType.parse("a/b;C=9").parameters == {"c": "9"}
-    assert MediaType.parse("A/B").type == "a"
+        STANDARD.read("a/b;c=1\U00000661")
+    assert STANDARD.read("a/b;C=9").parameters == {"c": "9"}
+    assert STANDARD.read("A/B").type == "a"

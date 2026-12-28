@@ -1,6 +1,7 @@
 """
 The read of a media type's text: the range, the length, the order the contract judges in, and the
-refusal. It answers the parts of the media type; nothing here makes one.
+fault. It answers where the parts stand and the parameters, or a fault, and raises nothing for a
+text: a fault is a plain tuple, which only a raising read makes an exception of.
 
 No pattern has a group, so none has a way back to keep or a possessive group that CPython 3.11.0 to
 3.11.4 mishandles: each is one class of characters, run along the text with ``match(text, pos,
@@ -9,13 +10,12 @@ reads a run in C.
 """
 
 import re
-import sys
 from operator import index
-from typing import NamedTuple
+from typing import NamedTuple, TypeGuard
 
 from ltr8.unicode_units import is_longer_than_code_points, is_shorter_than_code_points
 
-from ._errors import Constraint, MediaTypeConstraintError, MediaTypeSyntaxError, Reason
+from ._errors import Constraint, Reason
 
 MAX_LENGTH = 1024
 UPPER_BOUND = 8 * MAX_LENGTH
@@ -36,14 +36,36 @@ _OWS = re.compile(r"[ \t]*")
 _QDTEXT = re.compile(r"[\t \x21\x23-\x5b\x5d-\x7e]*")
 _PAIRED = re.compile(r"[\t \x21-\x7e]")
 
-_Parts = tuple[str, str, dict[str, str]]
+
+class SyntaxFault(NamedTuple):
+    """Why a text is no media type, and where: ``at`` is None for ``NO_SLASH`` alone."""
+
+    reason: Reason
+    at: int | None
 
 
-class Limits(NamedTuple):
-    """The length a read admits, in code points. They are already admitted."""
+class LengthFault(NamedTuple):
+    """The bound on the length that a text breaks, judged before any character is read."""
 
-    least: int
-    most: int
+    constraint: Constraint
+    bound: int
+
+
+class Parts(NamedTuple):
+    """Where a media type's parts stand in the text, and its parameters, read."""
+
+    slash: int
+    subtype_end: int
+    # Each name in lower case, to its value, in the order the text gives them.
+    parameters: dict[str, str]
+
+
+def is_str(given: object) -> TypeGuard[str]:
+    """
+    Whether ``given`` is a ``str``, of a subclass or not, asked of its type: ``isinstance`` asks an
+    object's ``__class__`` where its type is not one, which an object may answer itself.
+    """
+    return issubclass(type(given), str)
 
 
 def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
@@ -51,7 +73,7 @@ def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     The range of ``text`` that ``pos`` and ``endpos`` give, each held to the text as ``re`` holds
     it. Where ``endpos`` is before ``pos`` the range is empty, at ``pos``.
     """
-    if not isinstance(text, str):
+    if not is_str(text):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     # By ``str``'s own method, which a subclass cannot override.
     size = str.__len__(text)
@@ -59,35 +81,67 @@ def span(text: str, pos: int, endpos: int) -> tuple[int, int]:
     return start, max(min(index(endpos), size), start)
 
 
-def read(text: str, limits: Limits, pos: int = 0, endpos: int = sys.maxsize) -> _Parts:
-    """The type, the subtype and the parameters of the media type that the range is."""
-    start, end = span(text, pos, endpos)
-    _judge_length(text, start, end, limits)
+def length_fault(text: str, start: int, end: int, least: int, most: int) -> LengthFault | None:
+    """The bound the range's length breaks, the least first, or None."""
+    # The length is the range's code points, a lone surrogate one, by ltr8-unicode-units, judged
+    # before any character of the text is looked at.
+    if is_shorter_than_code_points(text, least, start, end):
+        return LengthFault("MIN_LENGTH", least)
+    if is_longer_than_code_points(text, most, start, end):
+        return LengthFault("MAX_LENGTH", most)
+    return None
+
+
+def parts_of(text: str, start: int, end: int) -> Parts | SyntaxFault:
+    """Where the parts of the media type that the range is stand, and its parameters."""
     slash = str.find(text, "/", start, end)
     if slash < 0:
-        raise _syntax("NO_SLASH", None)
+        return SyntaxFault("NO_SLASH", None)
     sub = slash + 1
-    sub_end = _end_of_subtype(text, sub, end)
+    sub_end = subtype_end(text, sub, end)
     # A range is a media range before its characters are judged: ``*`` is no character of a name.
     if slash == start + 1 and _at(text, start) == "*":
-        raise _syntax("MEDIA_RANGE", start)
+        return SyntaxFault("MEDIA_RANGE", start)
     if sub_end == sub + 1 and _at(text, sub) == "*":
-        raise _syntax("MEDIA_RANGE", sub)
-    _judge_name(text, start, slash, "TYPE_LENGTH", "TYPE_CHARACTER")
-    _judge_name(text, sub, sub_end, "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER")
-    parameters = _read_parameters(text, sub_end, end)
-    return (
-        _lower(text, start, slash),
-        _lower(text, sub, sub_end),
-        {name: parameters[name] for name in sorted(parameters)},
-    )
+        return SyntaxFault("MEDIA_RANGE", sub)
+    fault = _judge_name(text, start, slash, "TYPE_LENGTH", "TYPE_CHARACTER")
+    if fault is None:
+        fault = _judge_name(text, sub, sub_end, "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER")
+    if fault is not None:
+        return fault
+    parameters = read_parameters(text, sub_end, end)
+    if isinstance(parameters, SyntaxFault):
+        return parameters
+    return Parts(slash, sub_end, parameters)
+
+
+def slash_of(text: str, start: int, end: int) -> int:
+    """The first ``/`` of the range, or its end."""
+    slash = str.find(text, "/", start, end)
+    return end if slash < 0 else slash
+
+
+def subtype_end(text: str, start: int, end: int) -> int:
+    """Where the subtype from ``start`` ends: the first ``;``, space or tab, or the end."""
+    found = _SUBTYPE_END.search(text, start, end)
+    return end if found is None else found.start()
 
 
 def is_name(text: str) -> bool:
     """Whether the whole text is a ``restricted-name``."""
-    if not isinstance(text, str):
+    if not is_str(text):
         raise TypeError(f"the text must be a str, not {type(text).__name__}")
     return NAME.fullmatch(text) is not None
+
+
+def lower(text: str, start: int, end: int) -> str:
+    # The range is ASCII, judged already, so that lower case is ASCII's and no other script's.
+    return str.lower(cut(text, start, end))
+
+
+def cut(text: str, start: int, end: int) -> str:
+    """The range as a plain ``str``."""
+    return str.__getitem__(text, slice(start, end))
 
 
 def _run(pattern: re.Pattern[str], text: str, start: int, end: int) -> int:
@@ -103,31 +157,21 @@ def _at(text: str, position: int) -> str:
     return str.__getitem__(text, position)
 
 
-def _cut(text: str, start: int, end: int) -> str:
-    """The range as a plain ``str``."""
-    return str.__getitem__(text, slice(start, end))
-
-
-def _lower(text: str, start: int, end: int) -> str:
-    # The range is ASCII, judged already, so that lower case is ASCII's and no other script's.
-    return str.lower(_cut(text, start, end))
-
-
-def _end_of_subtype(text: str, start: int, end: int) -> int:
-    found = _SUBTYPE_END.search(text, start, end)
-    return end if found is None else found.start()
-
-
-def _judge_name(text: str, start: int, end: int, length: Reason, character: Reason) -> None:
+def _judge_name(
+    text: str, start: int, end: int, length: Reason, character: Reason
+) -> SyntaxFault | None:
     if end - start < 1 or end - start > NAME_LENGTH:
-        raise _syntax(length, start)
+        return SyntaxFault(length, start)
     run = _NAME_RUN.match(text, start, end)
     stop = start if run is None else run.end()
     if stop != end:
-        raise _syntax(character, stop)
+        return SyntaxFault(character, stop)
+    return None
 
 
-def _read_parameters(text: str, start: int, end: int) -> dict[str, str]:
+def read_parameters(  # noqa: PLR0911, PLR0912 -- a fault for each reason, where it is met
+    text: str, start: int, end: int
+) -> dict[str, str] | SyntaxFault:
     """Each parameter's name, in lower case, and its value, from ``start`` to ``end``."""
     found: dict[str, str] = {}
     place = start
@@ -135,10 +179,10 @@ def _read_parameters(text: str, start: int, end: int) -> dict[str, str]:
         after = _run(_OWS, text, place, end)
         if after == end:
             if after > place:
-                raise _syntax("TRAILING_WHITESPACE", place)
+                return SyntaxFault("TRAILING_WHITESPACE", place)
             return found
         if _at(text, after) != ";":
-            raise _syntax("SEPARATOR", after)
+            return SyntaxFault("SEPARATOR", after)
         first = _run(_OWS, text, after + 1, end)
         if first == end:
             return found
@@ -147,26 +191,29 @@ def _read_parameters(text: str, start: int, end: int) -> dict[str, str]:
             continue
         stop = _run(TOKEN, text, first, end)
         if stop in (first, end) or _at(text, stop) != "=":
-            raise _syntax("PARAMETER_NAME", stop)
+            return SyntaxFault("PARAMETER_NAME", stop)
         begin = stop + 1
         if begin == end:
-            raise _syntax("NO_VALUE", begin)
+            return SyntaxFault("NO_VALUE", begin)
         if _at(text, begin) == '"':
-            value, place = _read_quoted(text, begin, end)
+            quoted = _read_quoted(text, begin, end)
+            if isinstance(quoted, SyntaxFault):
+                return quoted
+            value, place = quoted
         else:
             place = _run(TOKEN, text, begin, end)
             if place == begin:
-                raise _syntax("NO_VALUE", begin)
-            value = _cut(text, begin, place)
-        name = _lower(text, first, stop)
+                return SyntaxFault("NO_VALUE", begin)
+            value = cut(text, begin, place)
+        name = lower(text, first, stop)
         # After the value, so that a fault in it is met first, and before what follows it.
         if name in found:
-            raise _syntax("DUPLICATE_PARAMETER", first)
+            return SyntaxFault("DUPLICATE_PARAMETER", first)
         # RFC 9110 section 8.3.2: charset names are matched case-insensitively.
         found[name] = value.lower() if name == "charset" else value
 
 
-def _read_quoted(text: str, start: int, end: int) -> tuple[str, int]:
+def _read_quoted(text: str, start: int, end: int) -> tuple[str, int] | SyntaxFault:
     """The value of the quoted string that opens at ``start``, and the place after its close."""
     place = start + 1
     # The value is the stretches between the backslashes, each backslash dropped and the character
@@ -176,59 +223,18 @@ def _read_quoted(text: str, start: int, end: int) -> tuple[str, int]:
     while True:
         place = _run(_QDTEXT, text, place, end)
         if place == end:
-            raise _syntax("UNCLOSED_QUOTE", start)
+            return SyntaxFault("UNCLOSED_QUOTE", start)
         character = _at(text, place)
         if character == '"':
             break
         if character != "\\":
-            raise _syntax("QUOTED_CHARACTER", place)
+            return SyntaxFault("QUOTED_CHARACTER", place)
         if place + 1 == end or _PAIRED.match(text, place + 1, end) is None:
-            raise _syntax("QUOTED_PAIR", place)
-        stretches.append(_cut(text, kept, place))
+            return SyntaxFault("QUOTED_PAIR", place)
+        stretches.append(cut(text, kept, place))
         kept = place + 1
         place += 2
     if not stretches:
-        return _cut(text, kept, place), place + 1
-    stretches.append(_cut(text, kept, place))
+        return cut(text, kept, place), place + 1
+    stretches.append(cut(text, kept, place))
     return "".join(stretches), place + 1
-
-
-def _judge_length(text: str, start: int, end: int, limits: Limits) -> None:
-    # The least is judged first, and before any character of the text is looked at.
-    # The length is the range's code points, a lone surrogate one, by ltr8-unicode-units.
-    if is_shorter_than_code_points(text, limits.least, start, end):
-        raise _constraint("MIN_LENGTH", limits.least)
-    if is_longer_than_code_points(text, limits.most, start, end):
-        raise _constraint("MAX_LENGTH", limits.most)
-
-
-def _syntax(reason: Reason, at: int | None) -> MediaTypeSyntaxError:
-    # Raised where it is made and held by no name, so that the error, its traceback and the frame
-    # are no cycle that waits for the collector.
-    return MediaTypeSyntaxError(_MESSAGES[reason].format(at), reason, at)
-
-
-_MESSAGES: dict[Reason, str] = {
-    "NO_SLASH": "the text holds no '/'",
-    "MEDIA_RANGE": "the '*' at index {0} makes a media range, which is no media type",
-    "TYPE_LENGTH": "the type, from index {0}, is empty or of more than 127 characters",
-    "TYPE_CHARACTER": "the character at index {0} is not one that a type admits there",
-    "SUBTYPE_LENGTH": "the subtype, from index {0}, is empty or of more than 127 characters",
-    "SUBTYPE_CHARACTER": "the character at index {0} is not one that a subtype admits there",
-    "TRAILING_WHITESPACE": "the text ends in whitespace, from index {0}, after no ';'",
-    "SEPARATOR": "the character at index {0} is neither ';' nor the end of the text",
-    "PARAMETER_NAME": "the parameter is not a name and '=', and index {0} is where they end",
-    "UNCLOSED_QUOTE": "the quoted value that opens at index {0} is never closed",
-    "QUOTED_PAIR": "the '\\' at index {0} is not followed by a tab, a space or a visible character",
-    "QUOTED_CHARACTER": "the character at index {0} is not one that a quoted value holds",
-    "NO_VALUE": "index {0} is where a quoted value or a token character is missing after the '='",
-    "DUPLICATE_PARAMETER": "the parameter at index {0} repeats the name of an earlier one",
-}
-
-
-def _constraint(name: Constraint, limit: int) -> MediaTypeConstraintError:
-    if name == "MIN_LENGTH":
-        message = f"the text is of fewer code points than min_length {limit}"
-    else:
-        message = f"the text is of more code points than max_length {limit}"
-    return MediaTypeConstraintError(message, name, limit)

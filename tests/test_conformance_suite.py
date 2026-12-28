@@ -24,11 +24,11 @@ import pytest
 from ltr8.http import (
     MediaType,
     MediaTypeConstraintError,
-    MediaTypeParser,
+    MediaTypeFormat,
     MediaTypeSyntaxError,
     is_media_type_name,
 )
-from tests import LONE
+from tests import LONE, STANDARD
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -170,17 +170,122 @@ def options_of(case: Case, *, without: tuple[str, ...] = ()) -> dict[str, Any]:
     return made
 
 
+def _format(case: Case, **changes: Any) -> MediaTypeFormat:
+    """The format of the case's options, with those given changed."""
+    return MediaTypeFormat(**options_of(case), **changes)
+
+
+class Answered(Exception):
+    """What the caller's refusal answers: what it was handed, held to the case as a refusal is."""
+
+    def __init__(self, answer: tuple[object, ...], handed: tuple[object, ...]) -> None:
+        super().__init__(answer)
+        self.answer = answer
+        self.handed = handed
+
+
+class _Answering:
+    """A read refusal of the caller's, which answers what it is handed as an exception."""
+
+    def syntax(self, *handed: Any) -> Exception:
+        return Answered(("refused", handed[4], handed[5]), handed)
+
+    def length(self, *handed: Any) -> Exception:
+        return Answered(("broken", handed[4]), handed)
+
+    def constraint(self, *handed: Any) -> Exception:
+        return Answered(("broken", handed[4]), handed)
+
+
+ANSWERING = _Answering()
+
+
 def _reads(case: Case) -> Iterator[tuple[str, Read, Read, Read]]:
     """
     Each read the library has for the case's format, made with its options: its name, the read that
     raises, the one that answers None, and the one that answers whether. A case that sets no option
-    is asked of the plain reads and of a parser made with none.
+    is asked of the format of no option and of one made with none. Each format is asked through
+    every read it has: to a media type, through a value function, and of the text as given, each of
+    the last two made to answer a media type so that one judgement holds them all. The format made
+    with the caller's refusal is asked too, which answers what it was handed.
     """
+    made = [("format", _format(case))]
     if not case.options:
-        yield "MediaType.parse", MediaType.parse, MediaType.try_parse, MediaType.is_valid
-    parser = MediaTypeParser(**options_of(case))
-    yield "parser.parse", parser.parse, parser.try_parse, parser.is_valid
+        made.insert(0, ("standard", STANDARD))
+    for name, fmt in made:
+        yield f"{name}.read", fmt.read, fmt.try_read, fmt.is_valid
+        yield f"{name}.read_value", *_through_value(fmt)
+        yield f"{name}.read_str", *_through_str(fmt)
+    caller = _format(case, read_refusal=ANSWERING)
+    yield "caller.read", *_handed(caller)
 
+
+def _parts(text: str, pos: int, endpos: int, slash: int, subtype_end: int) -> tuple[int, ...]:
+    return (pos, endpos, slash, subtype_end)
+
+
+_SUBTYPE_END = re.compile("[; \t]")
+
+
+def _through_value(fmt: MediaTypeFormat) -> tuple[Read, Read, Read]:
+    """The read through a value function, whose parts are held to where the media type's stand."""
+
+    def made(text: str, pos: int, endpos: int, parts: tuple[int, ...] | None) -> MediaType | None:
+        if parts is None:
+            return None
+        slash = text.find("/", pos, endpos)
+        end = _SUBTYPE_END.search(text, slash + 1, endpos)
+        if parts != (pos, endpos, slash, endpos if end is None else end.start()):
+            raise AssertionError(f"the value function was handed {parts}")
+        return WIDE.read(text, pos, endpos)
+
+    def read(text: str, pos: int, endpos: int) -> MediaType | None:
+        return made(text, pos, endpos, fmt.read_value(text, _parts, pos, endpos))
+
+    def attempt(text: str, pos: int, endpos: int) -> MediaType | None:
+        return made(text, pos, endpos, fmt.try_read_value(text, _parts, pos, endpos))
+
+    return read, attempt, fmt.is_valid
+
+
+def _through_str(fmt: MediaTypeFormat) -> tuple[Read, Read, Read]:
+    """The read of the text as given, which answers the range read, as a ``str``."""
+
+    def given(text: str, pos: int, endpos: int, read: str | None) -> MediaType | None:
+        if read is None:
+            return None
+        if read != text[pos:endpos] or type(read) is not str:
+            raise AssertionError(f"read_str answered {read!a}, and not the text as given")
+        return fmt.read(text, pos, endpos)
+
+    def read(text: str, pos: int, endpos: int) -> MediaType | None:
+        return given(text, pos, endpos, fmt.read_str(text, pos, endpos))
+
+    def attempt(text: str, pos: int, endpos: int) -> MediaType | None:
+        return given(text, pos, endpos, fmt.try_read_str(text, pos, endpos))
+
+    return read, attempt, fmt.is_valid
+
+
+def _handed(fmt: MediaTypeFormat) -> tuple[Read, Read, Read]:
+    """The read of a format of the caller's refusal, which is handed the very text and the range."""
+
+    def read(text: str, pos: int, endpos: int) -> MediaType:
+        try:
+            return fmt.read(text, pos, endpos)
+        except Answered as answered:
+            handed = answered.handed
+            if handed[0] is not text or handed[1:4] != (pos, endpos, fmt):
+                raise AssertionError(f"the read refusal was handed {handed[1:4]}") from None
+            if answered.__context__ is not None:
+                raise AssertionError("the refusal was raised in an except block") from None
+            raise
+
+    return read, fmt.try_read, fmt.is_valid
+
+
+# Reads a written text again, whatever the length the case read it under.
+WIDE = MediaTypeFormat(max_length=8192)
 
 # A case is asked of its text alone, and of its text in a larger one whose characters on either side
 # would change the answer if they were read, and whose length in UTF-8 is not its length.
@@ -206,12 +311,12 @@ def judge(case: Case) -> list[str]:
     """What the library answers that the case does not state, a line for each entry point."""
     if isinstance(case.outcome, NoParser):
         try:
-            MediaTypeParser(**options_of(case))
+            _format(case)
         except ValueError:
             return []
         except Exception as error:  # whatever else is raised fails the case, and not the run
             return [f"options: the options raise {error!r}, and not a ValueError"]
-        return ["options: the options make a parser"]
+        return ["options: the options make a format"]
     if case.format == "restricted-name":
         return _judge_name(case)
     if case.text is None:
@@ -237,6 +342,8 @@ def judge(case: Case) -> list[str]:
     failures += _judge_value(case)
     if isinstance(case.outcome, Accepted):
         failures += _judge_accepted(case, case.outcome)
+    else:
+        failures += _judge_refused_write(case, text, wanted)
     return failures
 
 
@@ -249,44 +356,172 @@ def _judge_name(case: Case) -> list[str]:
     return []
 
 
+class _Handing:
+    """A write refusal of the caller's, which answers what it is handed as an exception."""
+
+    def syntax(self, *handed: Any) -> Exception:
+        return Answered(("refused", handed[2], handed[3]), handed)
+
+    def length(self, *handed: Any) -> Exception:
+        return Answered(("broken", handed[1]), handed)
+
+    def constraint(self, *handed: Any) -> Exception:
+        return Answered(("broken", handed[2]), handed)
+
+
+HANDING = _Handing()
+
+
 def _judge_value(case: Case) -> list[str]:
-    """The judgement of the value by the options: it names what the case does, or nothing."""
+    """
+    The write of the media type read without the options on the value, by the case's format: it
+    refuses for what the case names, or writes. The library's refusal and the caller's are asked.
+    """
     assert case.text is not None
-    parser = MediaTypeParser(**options_of(case))
-    if isinstance(case.outcome, Broken) and case.outcome.constraint not in VALUE_OPTIONS:
-        # A length is of a text, and no value is judged.
+    if isinstance(case.outcome, Refused) or (
+        isinstance(case.outcome, Broken) and case.outcome.constraint not in VALUE_OPTIONS
+    ):
+        # A length is of a text, and a text that is no media type has no value to write.
         return []
     # The value is read with each option that is on it left out, and the length kept.
-    reader = MediaTypeParser(**options_of(case, without=VALUE_OPTIONS))
-    if isinstance(case.outcome, Refused):
-        return []
-    value = reader.try_parse(case.text)
+    reader = MediaTypeFormat(**options_of(case, without=VALUE_OPTIONS))
+    value = reader.try_read(case.text)
     if value is None:
-        return ["violation: the text is not read without the options on the value"]
-    broken = parser.violation(value)
+        return ["unwritten: the text is not read without the options on the value"]
+    fmt = _format(case)
     wanted = case.outcome.constraint.upper() if isinstance(case.outcome, Broken) else None
-    return [] if broken == wanted else [f"violation: {broken!r}, and not {wanted!r}"]
+    try:
+        fmt.write(value)
+        broken = None
+    except MediaTypeConstraintError as error:
+        broken = error.constraint
+    failures = [] if broken == wanted else [f"unwritten: {broken!r}, and not {wanted!r}"]
+    if fmt.is_writable(value) is not (wanted is None):
+        failures.append(f"unwritten: is_writable answers {wanted is None}")
+    if wanted is not None:
+        handing = _format(case, write_refusal=HANDING)
+        try:
+            handing.write(value)
+            failures.append("unwritten: the caller's refusal wrote a media type the case refuses")
+        except Answered as answered:
+            if answered.handed[:2] != (str(value), handing) or answered.answer[1] != wanted:
+                failures.append(f"unwritten: the caller's refusal was handed {answered.handed}")
+    return failures
 
 
 def _judge_accepted(case: Case, accepted: Accepted) -> list[str]:
     WRITTEN[case.id] += 1
     assert case.text is not None
-    media_type = MediaTypeParser(**options_of(case)).try_parse(case.text)
+    text = case.text
+    fmt = _format(case)
+    media_type = fmt.try_read(text)
     if media_type is None:
         return ["written: the text is not read"]
     failures = []
     written = str(media_type)
     if written != accepted.written:
         failures.append(f"written: {written!a}, and not {accepted.written!a}")
-    # The text written is read again, under the case's maximum and no minimum, and is the same.
-    limit = {"max_length": case.options["max_length"]} if "max_length" in case.options else {}
-    reread = MediaTypeParser(**limit).try_parse(accepted.written or "")
+    try:
+        by_format: object = fmt.write(media_type)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        by_format = error
+    if by_format != accepted.written:
+        failures.append(f"written: write: {by_format!a}, and not {accepted.written!a}")
+    if not fmt.is_writable(media_type):
+        failures.append("written: is_writable answers False of the media type read")
+    failures += _judge_written_length(case, media_type, accepted.written or "")
+    # The text written is read again, under the greatest maximum, and is the same.
+    reread = WIDE.try_read(accepted.written or "")
     if reread != media_type:
         failures.append(f"again: the written text is read as {reread!r}")
     elif hash(reread) != hash(media_type):
         failures.append("again: the written text is read to a value of another hash")
     if list(media_type.parameters) != sorted(media_type.parameters):
         failures.append("order: the parameters are not in ascending order of their names")
+    # The text as read is written as it is given, whole and by the parts a value function is handed.
+    try:
+        given: object = fmt.write_str(text)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        given = error
+    if given != text or not fmt.is_writable_str(text):
+        failures.append(f"given: write_str: {given!a}, and not the text")
+    larger = _BEFORE + text + _AFTER
+    start = len(_BEFORE)
+    parts = fmt.read_value(larger, _parts, start, start + len(text))
+    try:
+        by_parts: object = fmt.write_value(larger, *parts)
+    except Exception as error:  # whatever else is raised fails the case, and not the run
+        by_parts = error
+    if by_parts != text or not fmt.is_writable_value(larger, *parts):
+        failures.append(f"parts: write_value: {by_parts!a}, and not the text")
+    return failures
+
+
+# The greatest maximum a format takes.
+_UPPER = 8192
+
+
+def _judge_written_length(case: Case, media_type: MediaType, written: str) -> list[str]:
+    """
+    The write of the media type under a bound one past the length of the case's written text, on
+    either side: it is refused for that length, with the written text's code points its count and
+    the bound its bound, exactly, by the library's refusal and to the caller's.
+    """
+    size = len(written)
+    kept = options_of(case, without=("min_length", "max_length"))
+    bounds: list[tuple[str, dict[str, Any]]] = []
+    if size > 1:
+        bounds.append(("MAX_LENGTH", {"max_length": size - 1}))
+    if size < _UPPER:
+        bounds.append(("MIN_LENGTH", {"min_length": size + 1, "max_length": _UPPER}))
+    failures = []
+    for constraint, lengths in bounds:
+        bound = lengths["max_length" if constraint == "MAX_LENGTH" else "min_length"]
+        wanted = (constraint, bound, size)
+        fmt = MediaTypeFormat(**kept, **lengths)
+        try:
+            fmt.write(media_type)
+            answer: object = "written"
+        except MediaTypeConstraintError as error:
+            answer = (error.constraint, error.bound, error.count)
+        if answer != wanted:
+            failures.append(f"written: write under {lengths}: {answer}, and not {wanted}")
+        if fmt.is_writable(media_type):
+            failures.append(f"written: is_writable under {lengths} answers True")
+        handing = MediaTypeFormat(**kept, **lengths, write_refusal=HANDING)
+        try:
+            handing.write(media_type)
+            handed: object = "written"
+        except Answered as answered:
+            handed = answered.handed
+        if handed != (handing, constraint, size, bound):
+            failures.append(f"written: the caller's refusal under {lengths} was handed {handed}")
+    return failures
+
+
+def _judge_refused_write(case: Case, text: str, wanted: tuple[object, ...]) -> list[str]:
+    """A text the case refuses is refused by the write of it as given, as its read refuses it."""
+    fmt = _format(case)
+    failures = []
+    answer = _answer(fmt.write_str, text)
+    if answer != wanted:
+        failures.append(f"write: write_str: {answer}, and not {wanted}")
+    if fmt.is_writable_str(text):
+        failures.append("write: is_writable_str answers True")
+    handing = _format(case, write_refusal=HANDING)
+    try:
+        handing.write_str(text)
+        failures.append("write: the caller's refusal wrote a text the case refuses")
+    except Answered as answered:
+        handed = answered.handed
+        if answered.answer != wanted:
+            failures.append(f"write: the caller's refusal answered {answered.answer}")
+        if wanted[1] in {"MIN_LENGTH", "MAX_LENGTH"}:
+            bound = fmt.min_length if wanted[1] == "MIN_LENGTH" else fmt.max_length
+            if handed != (handing, wanted[1], len(text), bound):
+                failures.append(f"write: the caller's refusal of a length was handed {handed}")
+        elif handed[0] is not text or handed[1] is not handing:
+            failures.append("write: the caller's refusal was not handed the text and the format")
     return failures
 
 
@@ -312,20 +547,31 @@ def _frozen(value: Mapping[str, Any]) -> tuple[object, ...]:
 
 
 def _answer(  # noqa: PLR0911 -- an answer for each kind of thing a read can give
-    read: Read, text: str, pos: int, endpos: int, *, raising: bool = True
+    read: Read, text: str, *span: int, raising: bool = True
 ) -> tuple[object, ...]:
     try:
-        answer = read(text, pos, endpos)
+        answer = read(text, *span)
     except MediaTypeSyntaxError as error:
         return ("refused", error.reason, error.index)
     except MediaTypeConstraintError as error:
+        # A length refusal holds the count beside the bound: the code points of what was read.
+        if error.constraint in ("MIN_LENGTH", "MAX_LENGTH"):
+            counted = len(text[slice(*span)]) if span else len(text)
+            if error.count != counted:
+                return ("raised", f"a count of {error.count}, and not {counted}")
+        elif error.count is not None:
+            return ("raised", f"a count of {error.count} on {error.constraint}")
         return ("broken", error.constraint)
+    except Answered as answered:
+        return answered.answer
     except Exception as error:  # whatever else is raised fails the case, and not the run
         return ("raised", repr(error))
     if answer is None and not raising:
         return ("read", None)
     if isinstance(answer, bool):
         return ("read", None) if not answer else ("valid",)
+    if type(answer) is str:
+        return ("written",)
     if type(answer) is not MediaType:
         return ("raised", f"{type(answer).__name__} is no MediaType")
     return ("read", _frozen(_value_of(answer)))
@@ -551,6 +797,8 @@ def _first_and_last(select: Callable[[Case], bool]) -> list[Case]:
 # fails exactly the checks it should, and no more or fewer: one that is gone is seen at once.
 READ = frozenset({"read", "range"})
 FLIPPED = READ | {"try", "valid"}
+# A text the case refuses is refused by the write of it as given, as the read refuses it.
+REFUSED = READ | {"write"}
 Checks = frozenset[str] | tuple[frozenset[str], ...]
 
 
@@ -609,11 +857,11 @@ def test_finds_a_wrong_reason_and_a_wrong_index() -> None:
     for case in _first_and_last(_is(Refused)):
         assert isinstance(case.outcome, Refused)
         other = reasons[(reasons.index(case.outcome.reason) + 1) % len(reasons)]
-        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), READ)
+        _fails(case, replace(case, outcome=Refused(other, case.outcome.index)), REFUSED)
         index = case.outcome.index
-        _fails(case, replace(case, outcome=Refused(case.outcome.reason, (index or 0) + 1)), READ)
+        _fails(case, replace(case, outcome=Refused(case.outcome.reason, (index or 0) + 1)), REFUSED)
         if index:
-            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), READ)
+            _fails(case, replace(case, outcome=Refused(case.outcome.reason, index - 1)), REFUSED)
         seen.add(case.outcome.reason)
     # Each reason, the first and the last case of it, with an index, and without for the one.
     for reason in reasons:
@@ -621,18 +869,18 @@ def test_finds_a_wrong_reason_and_a_wrong_index() -> None:
             assert isinstance(case.outcome, Refused)
             assert (case.outcome.index is None) is (reason == "NO_SLASH")
             index = case.outcome.index
-            _fails(case, replace(case, outcome=Refused(reason, (index or 0) + 1)), READ)
+            _fails(case, replace(case, outcome=Refused(reason, (index or 0) + 1)), REFUSED)
             other = reasons[(reasons.index(reason) + 1) % len(reasons)]
-            _fails(case, replace(case, outcome=Refused(other, index)), READ)
+            _fails(case, replace(case, outcome=Refused(other, index)), REFUSED)
 
 
 def test_finds_a_refusal_that_is_a_read_and_a_read_that_is_a_refusal() -> None:
     for case in _first_and_last(_is(Refused, options=False)):
         value = {"type": "a", "subtype": "b", "parameters": {}}
         wrong = replace(case, outcome=Accepted(value, "a/b"))
-        _fails(case, wrong, FLIPPED | {"violation", "written"})
+        _fails(case, wrong, FLIPPED | {"unwritten", "written"})
     for case in _first_and_last(_is(Accepted)):
-        _fails(case, replace(case, outcome=Refused("NO_SLASH", None)), FLIPPED)
+        _fails(case, replace(case, outcome=Refused("NO_SLASH", None)), FLIPPED | {"write"})
 
 
 def test_finds_each_member_of_a_value_wrong() -> None:
@@ -699,20 +947,20 @@ def test_finds_a_wrong_constraint() -> None:
     for case in _first_and_last(_is(Broken)):
         assert isinstance(case.outcome, Broken)
         other = names[(names.index(case.outcome.constraint) + 1) % len(names)]
-        _fails(case, replace(case, outcome=Broken(other)), (READ, READ | {"violation"}))
+        _fails(case, replace(case, outcome=Broken(other)), (REFUSED, REFUSED | {"unwritten"}))
         _fails(
             case,
             replace(case, outcome=Accepted({"type": "a", "subtype": "b", "parameters": {}}, "a/b")),
-            FLIPPED | {"violation", "written"},
+            FLIPPED | {"unwritten", "written"},
         )
     for constraint in names:
         for case in _first_and_last(_broken_for(constraint)):
             other = names[(names.index(constraint) + 1) % len(names)]
-            _fails(case, replace(case, outcome=Broken(other)), (READ, READ | {"violation"}))
+            _fails(case, replace(case, outcome=Broken(other)), (REFUSED, REFUSED | {"unwritten"}))
     # A read that is a refusal of the options, in place of one that is read.
     for case in _first_and_last(_is(Accepted, options=True)):
         # A length is of the text, and no value is judged for it.
-        _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED)
+        _fails(case, replace(case, outcome=Broken("max_length")), FLIPPED | {"write"})
 
 
 _OPTIONS_BY_NAME = dict.fromkeys(("min_length", "max_length", *VALUE_OPTIONS))
@@ -737,9 +985,9 @@ def _name_is(wanted: bool) -> Callable[[Case], bool]:
     )
 
 
-def _makes_a_parser(options: dict[str, Any]) -> bool:
+def _makes_a_format(options: dict[str, Any]) -> bool:
     try:
-        MediaTypeParser(**options_of(replace(_cases()[0], options=options)))
+        MediaTypeFormat(**options_of(replace(_cases()[0], options=options)))
     except ValueError:
         return False
     return True
@@ -763,7 +1011,7 @@ def _other_options(name: str, options: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def test_finds_a_wrong_option() -> None:
-    # The options a case states are what the parser is made of: others make another answer. A plant
+    # The options a case states are what the format is made of: others make another answer. A plant
     # is taken where the library, asked as the case asks, answers otherwise than the case.
     for name in _OPTIONS_BY_NAME:
         for kind in (Accepted, Broken, Refused, NoParser):
@@ -777,11 +1025,11 @@ def test_finds_a_wrong_option() -> None:
                     planted = replace(case, options=chosen)
                     if chosen == case.options:
                         continue
-                    if isinstance(case.outcome, NoParser) is not (not _makes_a_parser(chosen)):
+                    if isinstance(case.outcome, NoParser) is not (not _makes_a_format(chosen)):
                         pass
                     if (
                         chosen
-                        and (isinstance(case.outcome, NoParser) or _makes_a_parser(chosen))
+                        and (isinstance(case.outcome, NoParser) or _makes_a_format(chosen))
                         and judge(planted)
                     ):
                         plants.append((case, planted))
@@ -799,8 +1047,8 @@ def test_finds_a_wrong_option() -> None:
             for case, planted in [plants[0], plants[-1]]:
                 failed = _prefixes(judge(planted))
                 _fails(case, planted, failed)
-                # Whatever it fails is the read, the options or the judgement, never the writer's.
-                assert failed <= READ | {"try", "valid", "violation", "written", "again", "options"}
+                # Whatever it fails is the read, the options or the writes they judge.
+                assert failed <= FLIPPED | {"unwritten", "write", "written", "again", "options"}
 
 
 def _prefixes(failures: list[str]) -> frozenset[str]:
@@ -833,7 +1081,7 @@ def test_finds_each_option_of_a_list_wrong_at_its_last_name() -> None:
             _fails(case, planted, _prefixes(judge(planted)))
 
 
-def test_finds_options_that_admit_something_and_a_parser_that_is_made_of_none() -> None:
+def test_finds_options_that_admit_something_and_a_format_that_is_made_of_none() -> None:
     for case in _first_and_last(_is(NoParser)):
         _fails(case, replace(case, options={"max_length": 12}), frozenset({"options"}))
         _fails(case, replace(case, options={"min_length": 0}), frozenset({"options"}))
@@ -874,10 +1122,77 @@ def test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reache
                 patch.setattr(MediaType, name, value)
                 failed = _prefixes(_judge_accepted(case, case.outcome))
             assert failed >= expected, (case.id, name, failed)
+    writes: dict[str, tuple[Any, frozenset[str]]] = {
+        "write": (lambda self, media_type: "", frozenset({"written"})),
+        "is_writable": (lambda self, media_type: False, frozenset({"written"})),
+        "write_str": (lambda self, text: "", frozenset({"given"})),
+        "is_writable_str": (lambda self, text: False, frozenset({"given"})),
+        "write_value": (lambda self, *parts: "", frozenset({"parts"})),
+        "is_writable_value": (lambda self, *parts: False, frozenset({"parts"})),
+    }
+    for case in cases:
+        assert isinstance(case.outcome, Accepted)
+        for name, (value, expected) in writes.items():
+            with monkeypatch.context() as patch:
+                patch.setattr(MediaTypeFormat, name, value)
+                failed = _prefixes(_judge_accepted(case, case.outcome))
+            assert failed == expected, (case.id, name, failed)
     with monkeypatch.context() as patch:
-        patch.setattr(MediaTypeParser, "violation", lambda self, media_type: "TYPES")
-        failed = _prefixes(_judge_value(cases[0]))
-        assert failed == {"violation"}
+        patch.setattr(MediaTypeFormat, "is_writable", lambda self, value: False)
+        assert _prefixes(_judge_value(cases[0])) == {"unwritten"}
+
+
+_WRONG_COUNTS: dict[str, Callable[[int], int]] = {
+    "a count one more": lambda count: count + 1,
+    "a count one less": lambda count: count - 1,
+}
+
+
+def _plant_count(monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int], int]) -> None:
+    """The library's own refusal of a length, of a read or of a write, handed the count that
+    ``change`` makes of the right one: a wrong answer planted in the library, which the runner must
+    see."""
+    refusal = type(getattr(MediaTypeFormat, f"DEFAULT_{side}_REFUSAL"))
+    right = refusal.length
+
+    def length(self: Any, *handed: Any) -> Exception:
+        *before, count, bound = handed
+        return right(self, *before, change(count), bound)  # type: ignore[no-any-return]
+
+    monkeypatch.setattr(refusal, "length", length)
+
+
+@pytest.mark.parametrize("wrong", _WRONG_COUNTS)
+def test_finds_a_wrong_count_of_a_length_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Each true case passes before the plant, and the report is made before it.
+    report = _report()
+    refused = [
+        case for name in ("min_length", "max_length") for case in _first_and_last(_broken_for(name))
+    ]
+    accepted = _first_and_last(_is(Accepted))
+    assert all(report.failed.get(case.id) is None for case in refused + accepted)
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "READ", _WRONG_COUNTS[wrong])
+        for case in refused:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == READ, (wrong, case.id, failed)
+        # A write is not judged by the read's refusal.
+        for case in accepted:
+            assert run_suite({"planted.json": Family(cases=[case])}).failed == {}
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "WRITE", _WRONG_COUNTS[wrong])
+        # A text refused for its length is refused so by its write as given, with the same count.
+        for case in refused:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"write"}, (wrong, case.id, failed)
+            assert all("write_str" in line for line in failed[case.id]), (wrong, case.id)
+        # The media type read is refused for a length of its written text, with that text's count.
+        for case in accepted:
+            failed = run_suite({"planted.json": Family(cases=[case])}).failed
+            assert _prefixes(failed.get(case.id, [])) == {"written"}, (wrong, case.id, failed)
+            assert all("write under" in line for line in failed[case.id]), (wrong, case.id)
 
 
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
