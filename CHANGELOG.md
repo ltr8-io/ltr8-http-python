@@ -17,7 +17,9 @@ port; its patch is this port's own.
 - The writes `write`, the canonical text that 1.0.0's `str` wrote, now held to the
   format's options; `write_str`, the text as given; and `write_value`, the text of the parts a
   value function is handed. Each refuses where the format's read would, and each has an
-  `is_writable_` check beside it.
+  `is_writable_` check beside it. The library's refusal of a range of `write_value` gives the
+  reason and the index the read of the range gives, counted from the start of the whole text; a
+  caller's `write_refusal` is handed the range's text, with its index from that text's start.
 - Refusals of the caller's own: `read_refusal` and `write_refusal`, objects of the protocols
   `MediaTypeFormat.ReadRefusal` and `MediaTypeFormat.WriteRefusal`, each method answering the
   exception to raise. A read refusal is handed the very text, the range read, the format and why; a

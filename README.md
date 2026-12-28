@@ -222,6 +222,8 @@ index)` and `WriteRefusal.constraint(text, fmt, constraint, slash, subtype_end)`
 never a `MediaType`: the caller's `str` of `write_str`, the range of `write_value`, or the canonical
 text of a `MediaType` that an option refuses, made only for the refusal; each index counts from the
 start of the text handed. `WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
+The library's own refusal of a range of `write_value` is that of the read of the range: the reason,
+and the index counted from the start of the caller's whole text.
 
 A media type that a format reads, it writes, for every option but the bound on the length: the
 canonical text may be shorter than `min_length` though the text read was within it, and
