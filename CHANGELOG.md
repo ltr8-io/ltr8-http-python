@@ -29,6 +29,24 @@ port; its patch is this port's own.
   points of the text or range read, or of the text a write would have written. It is `None` on
   every other constraint, and the message is as it was. It is the fourth of `args`, the break
   under Changed.
+- The grammar of a field, RFC 9110 section 5, as functions apart from any media type:
+  `is_tchar`, `is_ows_char`, `is_token`, `is_field_name`, `token_end`, `token_start`, `ows_end`,
+  `ows_start`, the list rule `list_element_start` and `list_element_end`, `parse_quoted_string`,
+  `token_or_quoted_string`, the writer of a parameter's value, and `parse_field_value`, each read
+  with a `try_` form and an `is_` form. A refusal is a `FieldSyntaxError`, a `ValueError`, with a
+  `reason`, a `FieldReason`, and an `index`.
+- `Accept`, the value of an `Accept` field, RFC 9110 section 12.5.1: its `MediaRange` values in
+  order, each a type, a subtype, either of which may be `*`, parameters and a weight in
+  thousandths; `Accept.weight(media_type)`, the weight of the most specific range that matches;
+  and `MediaRange.matches(media_type)`.
+- `AcceptFormat`, which reads a field with `read`, a range alone with `read_media_range` and the
+  text as given with `read_str`, each with a `try_` form, and `is_valid` and
+  `is_valid_media_range`; and writes a field, a range or a text as given, with an `is_writable`
+  check beside each. Its options are `max_length`, 1,024 by default and 8,192 at most, and
+  `min_length`; its refusals are the caller's or the library's, an `AcceptSyntaxError` or an
+  `AcceptConstraintError`, each an `AcceptParserError`, a `ValueError`. A length refusal holds
+  the count beside the bound, in code points, as a media type's does. A caller's own refusals are
+  objects of `AcceptFormat.ReadRefusal` and `AcceptFormat.WriteRefusal`, of the module `ltr8.http`.
 
 ### Changed
 

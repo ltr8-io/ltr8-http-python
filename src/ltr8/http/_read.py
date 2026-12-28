@@ -104,9 +104,9 @@ def parts_of(text: str, start: int, end: int) -> Parts | SyntaxFault:
         return SyntaxFault("MEDIA_RANGE", start)
     if sub_end == sub + 1 and _at(text, sub) == "*":
         return SyntaxFault("MEDIA_RANGE", sub)
-    fault = _judge_name(text, start, slash, "TYPE_LENGTH", "TYPE_CHARACTER")
+    fault = judge_name(text, start, slash, "TYPE_LENGTH", "TYPE_CHARACTER")
     if fault is None:
-        fault = _judge_name(text, sub, sub_end, "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER")
+        fault = judge_name(text, sub, sub_end, "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER")
     if fault is not None:
         return fault
     parameters = read_parameters(text, sub_end, end)
@@ -157,7 +157,7 @@ def _at(text: str, position: int) -> str:
     return str.__getitem__(text, position)
 
 
-def _judge_name(
+def judge_name(
     text: str, start: int, end: int, length: Reason, character: Reason
 ) -> SyntaxFault | None:
     if end - start < 1 or end - start > NAME_LENGTH:
@@ -170,9 +170,13 @@ def _judge_name(
 
 
 def read_parameters(  # noqa: PLR0911, PLR0912 -- a fault for each reason, where it is met
-    text: str, start: int, end: int
+    text: str, start: int, end: int, weight: list[int] | None = None
 ) -> dict[str, str] | SyntaxFault:
-    """Each parameter's name, in lower case, and its value, from ``start`` to ``end``."""
+    """
+    Each parameter's name, in lower case, and its value, from ``start`` to ``end``. Where
+    ``weight`` is given, a media range's, a parameter named ``q`` is no parameter: where its value
+    stands, as written, is put in ``weight``, and a second is refused as a name repeated.
+    """
     found: dict[str, str] = {}
     place = start
     while True:
@@ -207,6 +211,11 @@ def read_parameters(  # noqa: PLR0911, PLR0912 -- a fault for each reason, where
             value = cut(text, begin, place)
         name = lower(text, first, stop)
         # After the value, so that a fault in it is met first, and before what follows it.
+        if weight is not None and name == "q":
+            if weight:
+                return SyntaxFault("DUPLICATE_PARAMETER", first)
+            weight += (begin, place)
+            continue
         if name in found:
             return SyntaxFault("DUPLICATE_PARAMETER", first)
         # RFC 9110 section 8.3.2: charset names are matched case-insensitively.

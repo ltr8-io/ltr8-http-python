@@ -4,11 +4,13 @@
 9110](https://www.rfc-editor.org/rfc/rfc9110) section 8.3.1 writes it, with the names of [RFC
 6838](https://www.rfc-editor.org/rfc/rfc6838) section 4.2 and the structured syntax suffixes of
 [RFC 6839](https://www.rfc-editor.org/rfc/rfc6839). It reads a text strictly, says why and where it
-refuses one, and writes a media type as one canonical text. It reads no other field: a quality
-value, a list of media ranges and the rest of an `Accept` field are not here.
+refuses one, and writes a media type as one canonical text. It reads the value of an `Accept` field
+too, RFC 9110 section 12.5.1, to its media ranges and their weights, and holds the grammar of a
+field, RFC 9110 section 5, as functions apart from any media type.
 
-The standard library has no type that holds a media type exactly, so the value is a small immutable
-type of this library's own, `MediaType`. The text is a `str`. No read takes `bytes`.
+The standard library has no type that holds a media type, a media range or an `Accept` field
+exactly, so each value is a small immutable type of this library's own: `MediaType`, `MediaRange`
+and `Accept`. The text is a `str`. No read takes `bytes`.
 
 It is the Python port of the ltr8-http project, whose hub is
 [ltr8-io/ltr8-http](https://github.com/ltr8-io/ltr8-http). Every port reads and refuses alike, by
@@ -127,6 +129,46 @@ except ValueError as error:
     str(error)  # 'image is refused for TYPES'
 ```
 
+An `Accept` field is read by an `AcceptFormat`, whose only options are the bounds on the length.
+`Accept.weight` gives the weight the field gives a media type, in thousandths, by the most specific
+range that matches it:
+
+```python
+from ltr8.http import AcceptFormat
+
+accept = AcceptFormat.STANDARD.read("text/*;q=0.5, text/html, */*;q=0.1")
+accept.weight(STANDARD.read("text/html"))  # 1000
+accept.weight(STANDARD.read("text/plain"))  # 500
+accept.weight(STANDARD.read("image/png"))  # 100
+str(accept)  # 'text/*;q=0.5, text/html, */*;q=0.1'
+accept.ranges[0].weight  # 500
+AcceptFormat.STANDARD.read_media_range("Text/*; Q=0.50")  # <MediaRange 'text/*;q=0.5'>
+```
+
+The text is the field's combined value. A request may carry `Accept` on several field lines, and
+its value is the lines' values in order, joined by commas (RFC 9110 sections 5.2 and 5.3). A caller
+with several lines joins them with `", "` and reads the one text: the first line alone holds only
+part of what the request prefers. The value of one line is the combined value of a field of one
+line.
+
+The grammar of a field is a set of functions of a text, each with `pos` and `endpos`: a `tchar` and
+a `token`, a field's whitespace, the runs of each, the list rule, a `quoted-string`, the writer of a
+parameter's value, and a `field-value`. A caller walks a list's elements in place:
+
+```python
+from ltr8.http import list_element_end, list_element_start, parse_quoted_string
+
+field = 'a;x="1,2" , b'
+start = list_element_start(field)
+elements = []
+while start < len(field):
+    end = list_element_end(field, start)
+    elements.append(field[start:end])
+    start = list_element_start(field, end)
+elements  # ['a;x="1,2"', 'b']
+parse_quoted_string('"a \\"b\\""')  # 'a "b"'
+```
+
 ## The public surface
 
 Everything is in `ltr8.http`. The text is a `str`. A text, a value and a refusal's arguments are
@@ -152,6 +194,20 @@ positional only, and each option is by keyword.
 | The length of the text, or the media type, breaks an option | `MediaTypeConstraintError`: `constraint`, a `Constraint`; `bound`, the figure a length was held to, and `count`, the code points held to it, each `None` but for a length |
 | Either of them | `MediaTypeParserError`, a `ValueError`, of the name 1.0.0 gave it |
 | The types of the strings they carry, for a caller to annotate | `Reason`, `Constraint`. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
+| The value of an `Accept` field, made by a read and by nothing else | `Accept`: `ranges`, a `tuple` of `MediaRange` in the field's order, `weight(media_type)`, and `str()`, its canonical text |
+| A media range, an element of one | `MediaRange`: `type`, `subtype`, either `*`, `parameters`, without `q`, `weight`, in thousandths, `matches(media_type)`, and `str()` |
+| A format of `Accept` | `AcceptFormat(*, max_length=None, min_length=None, read_refusal=None, write_refusal=None)`, and `AcceptFormat.STANDARD` |
+| Read a field, a range alone, or the text as given | `fmt.read`, `fmt.read_media_range`, `fmt.read_str`, each `(text, /, pos=0, endpos=sys.maxsize)`, and `try_read`, `try_read_media_range`, `try_read_str`, `is_valid`, `is_valid_media_range` |
+| Write a field, a range, or a text as given | `fmt.write(accept, /)`, `write_media_range(media_range, /)`, `write_str(text, /)`, and `is_writable`, `is_writable_media_range`, `is_writable_str` |
+| A refusal of the caller's own, and the library's | `AcceptFormat.ReadRefusal`, `AcceptFormat.WriteRefusal`, each of `syntax` and `length`; `AcceptFormat.DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
+| The text is no field or no range, or of a length refused | `AcceptSyntaxError`: `reason`, an `AcceptReason`, and `index`; `AcceptConstraintError`: `constraint`, an `AcceptConstraint`, `bound` and `count`; either an `AcceptParserError`, a `ValueError` and no `MediaTypeParserError` |
+| Whether a character is a `tchar` or a field's whitespace | `is_tchar(char, /)`, `is_ows_char(char, /)`, each of one character |
+| Whether a text is a `token` or a field name | `is_token`, `is_field_name`, each `(text, /, pos=0, endpos=sys.maxsize)` |
+| Where a run of `tchar` or of whitespace ends or begins | `token_end`, `token_start`, `ows_end`, `ows_start`, an index |
+| Where an element of a list begins and ends | `list_element_start`, `list_element_end`, an index |
+| Read a `quoted-string` or a `field-value` | `parse_quoted_string`, `parse_field_value`, and `try_parse_quoted_string`, `try_parse_field_value`, `is_quoted_string`, `is_field_value` |
+| Write a parameter's value, a token or quoted | `token_or_quoted_string(value, /)` |
+| The grammar refuses a text or a value | `FieldSyntaxError`: `reason`, a `FieldReason`, and `index`, a `ValueError` and no `MediaTypeParserError` |
 
 A format is immutable, hashable, equal to another of the same options and the same refusals, and it
 pickles where its refusals do. Make one, keep it, and share it between threads.
@@ -172,6 +228,14 @@ canonical text may be shorter than `min_length` though the text read was within 
 `is_writable` answers `False` of it. It is never longer than the text read.
 `read_str` and `write_str` go both ways always.
 
+An `AcceptFormat` writes a value by its canonical text, judged by its length alone, counted and
+not made: the ranges joined by `, `, each a media type's canonical text, `*` where it stands, and
+`;q=` and the weight in the fewest digits where it is not 1. The canonical text of a field may be
+longer than the text read, by a space after each comma, so a field a format reads may be one it does
+not write; `is_writable` says. An element of a field is read as `read_media_range` reads a range
+alone, and every index counts from the start of the field. A field of no element, the empty text
+among them, is an `Accept` of no range, and every media type's weight in it is 0.
+
 ### The calls of 1.0.0, and those that take their place
 
 | 1.0.0 | Now |
@@ -188,13 +252,15 @@ canonical text may be shorter than `min_length` though the text read was within 
 ## Conformance
 
 The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names:
-3,159 cases of 16 files. The port reads a `str` and no `bytes`, so it lacks the capability `octets`
-and skips the 310 cases of octets that are no UTF-8; it holds a lone surrogate, so it runs the 7
-cases of one. It runs 2,849 and skips 310. Each case is asked of the format made of its options or
-of none: of each read, of the read that answers `None` and the one that answers whether, of the
-read of a value, of a range of a larger text, and of each write, of the text as given, of the media
-type read and of its parts. A wrong answer planted in a copy of the cases is shown to fail the
-reader, in each member that a case can state.
+17,923 cases of 38 files, of the media type, the field grammar and `Accept`. The port reads a `str`
+and no `bytes`, so it lacks the capability `octets` and skips the 471 cases of octets; it holds a
+lone surrogate, so it runs the 385 cases of one, and its writer of a parameter's value refuses for
+`QUOTED_CHARACTER`, so it runs the 164 cases of that. It runs 17,452 and skips 471. Each case is
+asked of the format made of its options or of none: of each read, of the read that answers `None`
+and the one that answers whether, of the read of a value, of a range of a larger text whose
+characters on either side would change the answer if they were read, and of each write, of the
+text as given, of the value read and of its parts. A wrong answer planted in a copy of the cases is
+shown to fail the reader, in each member that a case can state.
 
 ## The limits
 
@@ -205,6 +271,7 @@ The figures are the library's own, and not the standard's: no RFC states a lengt
 | What is read | Default maximum | Upper bound |
 |---|---:|---:|
 | A media type | 1,024 | 8,192 |
+| An `Accept` field, or a media range read alone | 1,024 | 8,192 |
 
 A `MediaTypeFormat` raises the maximum with `max_length`, to the upper bound and no further. The
 default admits the usual text, and a larger one is a caller's explicit choice. A text beyond the
@@ -233,7 +300,9 @@ options are refused, with a
 `ValueError`, where `max_length` is 0, below 0 or above 8,192, where `min_length` is below 0 or
 above the maximum, set or by default, where `types` or `suffixes` is empty or names what is no
 `restricted-name`, and where a name of `suffixes` holds a `+`. A `bool` is no length: it is a
-`TypeError`.
+`TypeError`. An `AcceptFormat` holds its text to the same figures by the same two options, and
+refuses them for the same faults, with an `AcceptConstraintError`. The field grammar has no length:
+each function reads its text once, and the reader of a field bounds the field.
 
 ## What a read costs
 
@@ -308,8 +377,9 @@ A refusal holds nothing of the text.
   `title*` is a name here.
 - **A parameter named twice is refused**, its names compared without ASCII case: RFC 6838 section
   4.3 says it is an error, and RFC 9110 is silent.
-- **A media range is refused.** `text/*` and `*/*` are `Accept`'s patterns over media types, and
-  `*` is no character of a `restricted-name`, so the reason is `MEDIA_RANGE`.
+- **A media range is refused as a media type.** `text/*` and `*/*` are `Accept`'s patterns over
+  media types, and `*` is no character of a `restricted-name`, so the reason is `MEDIA_RANGE`.
+  `AcceptFormat.read_media_range` reads one.
 - **A quoted string holds no character beyond ASCII**, quoted or escaped. RFC 9110 admits `obs-text`
   there, the octets 0x80 to 0xFF, and a `str` cannot tell a field held one character an octet from
   one decoded as UTF-8. The library takes the refusal for both, as the project's suite states.

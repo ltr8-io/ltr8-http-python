@@ -1,4 +1,4 @@
-# ltr8-http — the media type of RFC 9110, RFC 6838 and RFC 6839
+# ltr8-http — the media type of RFC 9110, RFC 6838 and RFC 6839, the field grammar and Accept
 
 A Python library, `ltr8.http`. Its one runtime dependency is ltr8-unicode-units, 1.0 and below 2.
 Every module but `__init__.py` is private:
@@ -8,6 +8,9 @@ Every module but `__init__.py` is private:
 | `_read.py` | The read: the range that `pos` and `endpos` give, the judgement of the length, the order the contract judges in, the loop over the parameters, and the fault of a text, a plain tuple |
 | `_format.py` | `MediaTypeFormat`: its options, its reads and writes, its refusal protocols and the library's refusals |
 | `_media_type.py` | `MediaType`, its canonical text, and `is_media_type_name` |
+| `_fields.py` | RFC 9110 section 5's grammar of a field, as functions: `tchar`, `token`, whitespace, the runs of each, the list rule, `quoted-string`, the writer of a parameter's value, `field-value` |
+| `_accept.py` | `MediaRange` and `Accept`, the weight of RFC 9110 section 12.4.2, and the read of a range and of a field, which answers a fault and raises nothing |
+| `_accept_format.py` | `AcceptFormat`: its bounds, its reads and writes, its refusal protocols and the library's refusals |
 | `_errors.py` | The refusals, their messages, and the types of their values |
 
 **The value is the library's own `MediaType`, which holds the type, the subtype and the parameters
@@ -163,16 +166,18 @@ Each is easy to break silently; the test that holds it is named, and was seen to
 broken, but for one: the length's order, the least first, cannot be seen to fail, since a
 `min_length` above the `max_length` makes no format, so that no text is refused for both.
 
-- **Every case of the suite is asked, and passes**: 3,159 at the pin, of which 2,849 are run and
-  310, the cases of `octets` (the port lacks that capability), are skipped, with the count of each
+- **Every case of the suite is asked, and passes**: 17,923 at the pin, of which 17,452 are run and
+  471, the cases of `octets` (the port lacks that capability), are skipped, with the count of each
   file asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). Each is asked of the format made with its options and, where
+  `::test_asks_every_case_there_is`). The formats beyond the media type are judged in
+  `tests/suite_fields.py`, each read of a range inside a larger text whose characters on either side
+  would change the answer. Each is asked of the format made with its options and, where
   it sets none, of `MediaTypeFormat.STANDARD`: of each read, to a media type, through a value
   function and of the text as given, of one with the caller's refusal, of the read that answers
   None, of the one that answers whether, and of a range of a larger text; and of each write, of the
   media type read, of the text as given and of its parts, which refuse as the read refuses
   (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case is never changed to fit the
-  port. The two cases of an option below 0 are run, and each is refused.
+  port. The six cases of an option below 0 are run, and each is refused.
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`test_conformance_suite.py::test_a_suite_that_is_not_fetched_fails` and
   `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
@@ -190,13 +195,19 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   `::test_finds_each_option_of_a_list_wrong_at_its_last_name`,
   `::test_finds_options_that_admit_something_and_a_format_that_is_made_of_none`), and a library that
   is wrong in what no case plants is found too
-  (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`).
+  (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`). The same
+  holds of the field grammar and of `Accept`
+  (`::test_finds_a_wrong_answer_of_each_format_of_the_field_grammar_and_of_accept`,
+  `::test_finds_a_wrong_constraint_of_accept_and_a_wrong_write_of_a_value`,
+  `::test_finds_an_accept_library_that_is_wrong_in_the_checks_no_planted_case_reaches`).
 - **The count of a length refusal is compared exactly**, of a read and of a write: the code points
   of the case's text or the range read, of the text as given to `write_str`, and of the case's
   written text where a media type read is written under a bound one past its length on either
-  side, with the bound. A count planted one more and one less in the library's own refusal fails
-  the runner, of a read and of a write
-  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`).
+  side, with the bound. The same holds of a field and of a range, the canonical text of each, and
+  of `accept-text` the case's. A count planted one more and one less in the library's own refusal
+  fails the runner, of a read and of a write
+  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`,
+  `::test_finds_a_wrong_count_of_a_length_of_accept_read_and_written`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many
@@ -296,10 +307,15 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   and pickled in ascending order, which a set's order would break (`test_options.py::
   test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole`,
   `::test_many_names_are_shown_and_pickled_in_ascending_order_whatever_order_they_came_in`).
+  An `AcceptFormat` shows, pickles and copies each bound that is not its default, `min_length` 1
+  and `max_length` 1 among them
+  (`test_accept.py::test_each_bound_given_is_shown_pickled_and_copied_from_the_least_that_is_one`).
 - **No method of a `str` subclass is called by a read, a write or a check**, nor any attribute of
   it asked: a subclass that records each call of its own is read and written as the plain `str`,
   whole and in a range, accepted and refused for each reason, length and option
-  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`). A name of
+  (`test_subclasses.py::test_a_str_subclass_is_read_and_written_as_the_str_it_holds`), and so by
+  each question of the field grammar and each read of an `AcceptFormat`
+  (`::test_a_str_subclass_is_read_by_the_field_grammar_and_accept_as_the_str_it_holds`). A name of
   an option is made a plain `str` by `str.__str__`, so that a subclass whose `__eq__` and
   `__hash__` lie is held as the name it holds
   (`::test_a_name_of_an_option_is_judged_as_the_plain_str_it_holds`). A type is asked of `type`,

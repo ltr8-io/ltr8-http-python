@@ -22,13 +22,16 @@ from typing import Any
 import pytest
 
 from ltr8.http import (
+    Accept,
+    AcceptFormat,
+    MediaRange,
     MediaType,
     MediaTypeConstraintError,
     MediaTypeFormat,
     MediaTypeSyntaxError,
     is_media_type_name,
 )
-from tests import LONE, STANDARD
+from tests import LONE, STANDARD, suite_fields
 from tests.suite_reader import (
     Accepted,
     Broken,
@@ -38,6 +41,7 @@ from tests.suite_reader import (
     NoParser,
     Refused,
     Shape,
+    Written,
     read_suite,
 )
 
@@ -46,36 +50,79 @@ ROOT = Path(__file__).resolve().parent.parent
 # The cases of each file at the commit pinned, from the hub's table of the families, so that a
 # moved pin shows what it brings.
 FAMILIES = {
+    "accept-first-fault.json": 279,
+    "accept-lists.json": 1447,
+    "accept-names.json": 1019,
+    "accept-parameters.json": 1079,
+    "accept-qvalues.json": 2266,
+    "accept-sampled.json": 271,
+    "accept-weights.json": 262,
     "beyond-ascii.json": 169,
+    "choice-accept-length.json": 120,
+    "choice-accept-text.json": 41,
     "choice-canonical-text.json": 32,
+    "choice-field-obs-text.json": 239,
     "choice-length-limit.json": 97,
     "choice-obs-text.json": 64,
+    "field-octets.json": 112,
+    "field-sampled.json": 305,
+    "field-values.json": 803,
     "first-fault.json": 39,
     "host-patterns.json": 75,
+    "list-elements.json": 1231,
     "media-ranges.json": 24,
     "module-tables.json": 49,
     "names.json": 543,
     "no-utf8.json": 274,
     "options.json": 187,
+    "ows-chars.json": 382,
+    "ows-runs.json": 542,
     "parameters.json": 636,
+    "quoted-strings.json": 1037,
     "quoted.json": 280,
+    "ranges-alone.json": 793,
     "restricted-names.json": 326,
     "rfc-examples.json": 64,
     "sampled.json": 300,
+    "tchars.json": 382,
+    "token-or-quoted-strings.json": 340,
+    "token-runs.json": 542,
+    "tokens.json": 1272,
 }
-TOTAL = 3_159
-SKIPPED = 310
-# What the hub's README lists under The capabilities, by the number of cases that mark each.
-CAPABILITIES = {"octets": 310, "lone_surrogates": 7}
+TOTAL = 17_923
+SKIPPED = 471
+# What the hub's README lists under The capabilities, by the number of cases that mark each, and the
+# writer's reason that a value case states, which the reader marks too.
+CAPABILITIES = {"octets": 471, "lone_surrogates": 385, "QUOTED_CHARACTER": 164}
 # The port reads a ``str`` alone, and a ``bytes`` text is a ``TypeError``: it lacks ``octets``, and
-# skips the cases of octets. A ``str`` holds a lone surrogate, so it asks those.
+# skips the cases of octets. A ``str`` holds a lone surrogate, so it asks those, and its writer of a
+# parameter's value refuses for ``QUOTED_CHARACTER``, so it asks those too.
 DECLARED: frozenset[str] = frozenset({"octets"})
 # The cases that state an option below 0, which an unsigned integer could not hold. This port holds
 # them, and refuses each.
-BELOW_ZERO = 2
+BELOW_ZERO = 6
 # The cases of the media type that are accepted and run, each asked the writer.
 ACCEPTED = 1_113
-FORMATS_OF_THE_SUITE = {"media-type": 2_806, "restricted-name": 353}
+FORMATS_OF_THE_SUITE = {
+    "accept": 6_423,
+    "accept-text": 41,
+    "accept-weight": 262,
+    "field-name": 664,
+    "field-value": 1_086,
+    "list-elements": 1_231,
+    "media-range": 851,
+    "media-type": 2_806,
+    "ows-char": 382,
+    "ows-end": 271,
+    "ows-start": 271,
+    "quoted-string": 1_309,
+    "restricted-name": 353,
+    "tchar": 382,
+    "token": 664,
+    "token-end": 271,
+    "token-or-quoted-string": 385,
+    "token-start": 271,
+}
 
 # What the hub's README says of the formats.
 
@@ -141,6 +188,7 @@ _OPTIONS: dict[str, Shape] = {
 }
 
 FORMATS = {
+    **suite_fields.FORMATS,
     "media-type": Format(
         _is_media_type,
         _OPTIONS,
@@ -307,11 +355,14 @@ def _value_of(media_type: MediaType) -> dict[str, Any]:
     return value
 
 
-def judge(case: Case) -> list[str]:
+def judge(case: Case) -> list[str]:  # noqa: PLR0912 -- the options, then each format
     """What the library answers that the case does not state, a line for each entry point."""
     if isinstance(case.outcome, NoParser):
         try:
-            _format(case)
+            if case.format in suite_fields.FORMATS:
+                AcceptFormat(**case.options)
+            else:
+                _format(case)
         except ValueError:
             return []
         except Exception as error:  # whatever else is raised fails the case, and not the run
@@ -319,6 +370,8 @@ def judge(case: Case) -> list[str]:
         return ["options: the options make a format"]
     if case.format == "restricted-name":
         return _judge_name(case)
+    if case.format in suite_fields.FORMATS:
+        return suite_fields.judge(case)
     if case.text is None:
         raise AssertionError(f"{case.id} has no text")
     text = case.text
@@ -671,7 +724,7 @@ def test_asks_every_case_there_is() -> None:
     assert report.faults == []
     assert report.failed == {}
     assert report.by_file == FAMILIES
-    assert report.files == len(FAMILIES) == 16
+    assert report.files == len(FAMILIES) == 38
     assert report.cases == TOTAL == sum(FAMILIES.values())
     cases = _cases()
     assert Counter(case.format for case in cases) == FORMATS_OF_THE_SUITE
@@ -682,7 +735,7 @@ def test_asks_every_case_there_is() -> None:
     assert frozenset({"octets"}) == DECLARED
     assert report.skipped == Counter({"octets": SKIPPED})
     assert sum(report.skipped.values()) == SKIPPED
-    assert report.run == TOTAL - SKIPPED == 2_849
+    assert report.run == TOTAL - SKIPPED == 17_452
     assert report.passed == report.run
     assert all("octets" in case.capabilities for case in cases if case.capabilities & DECLARED)
     # The two cases of an option below 0 are run, and each is refused, as cases and not skips.
@@ -694,13 +747,19 @@ def test_asks_every_case_there_is() -> None:
     ]
     assert len(below) == BELOW_ZERO
     assert {case.id for case in below} == {
+        "choice-accept-length.refused.1",
+        "choice-accept-length.refused.2",
+        "choice-accept-length.refused.9",
+        "choice-accept-length.refused.10",
         "choice-length-limit.refused.1",
         "choice-length-limit.refused.2",
     }
     assert all(not case.capabilities & DECLARED for case in below)
     # The cases of a lone surrogate are run.
     run = [case for case in cases if not case.capabilities & DECLARED]
-    assert sum("lone_surrogates" in case.capabilities for case in run) == 7
+    assert sum("lone_surrogates" in case.capabilities for case in run) == 385
+    # The writer's reason of a value case is asked too.
+    assert sum("QUOTED_CHARACTER" in case.capabilities for case in run) == 164
 
 
 def test_no_test_skips_and_one_that_does_fails(pytester: pytest.Pytester) -> None:
@@ -779,11 +838,17 @@ def test_a_suite_that_is_not_fetched_fails(tmp_path: Path, monkeypatch: pytest.M
 
 
 def _planted(case: Case) -> Report:
-    """The suite with one case changed, run as the real one is."""
+    """
+    The file of the case with the case changed, run as the real suite is. The other files are as
+    the real suite holds them, and pass in it; ``test_a_wrong_answer_in_a_copy_of_the_whole_suite``
+    runs a whole suite with a case changed.
+    """
     suite = {
         name: replace(family, cases=[case if c.id == case.id else c for c in family.cases])
         for name, family in _suite().items()
+        if any(c.id == case.id for c in family.cases)
     }
+    assert len(suite) == 1, case.id
     return run_suite(suite)
 
 
@@ -844,11 +909,13 @@ def _without_suffix(case: Case) -> Case:
 
 
 def _refused_for(reason: str) -> Callable[[Case], bool]:
-    return lambda case: isinstance(case.outcome, Refused) and case.outcome.reason == reason
+    return lambda case: _is(Refused)(case) and getattr(case.outcome, "reason", None) == reason
 
 
 def _broken_for(constraint: str) -> Callable[[Case], bool]:
-    return lambda case: isinstance(case.outcome, Broken) and case.outcome.constraint == constraint
+    return lambda case: (
+        _is(Broken)(case) and getattr(case.outcome, "constraint", None) == constraint
+    )
 
 
 def test_finds_a_wrong_reason_and_a_wrong_index() -> None:
@@ -1148,11 +1215,16 @@ _WRONG_COUNTS: dict[str, Callable[[int], int]] = {
 }
 
 
-def _plant_count(monkeypatch: pytest.MonkeyPatch, side: str, change: Callable[[int], int]) -> None:
-    """The library's own refusal of a length, of a read or of a write, handed the count that
-    ``change`` makes of the right one: a wrong answer planted in the library, which the runner must
-    see."""
-    refusal = type(getattr(MediaTypeFormat, f"DEFAULT_{side}_REFUSAL"))
+def _plant_count(
+    monkeypatch: pytest.MonkeyPatch,
+    side: str,
+    change: Callable[[int], int],
+    kind: type = MediaTypeFormat,
+) -> None:
+    """The library's own refusal of a length, of a read or of a write, of a format of ``kind``,
+    handed the count that ``change`` makes of the right one: a wrong answer planted in the library,
+    which the runner must see."""
+    refusal = type(getattr(kind, f"DEFAULT_{side}_REFUSAL"))
     right = refusal.length
 
     def length(self: Any, *handed: Any) -> Exception:
@@ -1195,13 +1267,62 @@ def test_finds_a_wrong_count_of_a_length_read_and_written(
             assert all("write under" in line for line in failed[case.id]), (wrong, case.id)
 
 
+def _broken_of(fmt: str, constraint: str) -> Callable[[Case], bool]:
+    return lambda case: (
+        _is(Broken, fmt)(case) and getattr(case.outcome, "constraint", None) == constraint
+    )
+
+
+@pytest.mark.parametrize("wrong", _WRONG_COUNTS)
+def test_finds_a_wrong_count_of_a_length_of_accept_read_and_written(
+    wrong: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # As of a media type, of a field and of a range alone: each true case passes before the plant.
+    report = _report()
+    refused = {
+        fmt: [
+            case
+            for name in ("min_length", "max_length")
+            for case in _first_and_last(_broken_of(fmt, name))
+        ]
+        for fmt in ("accept", "media-range")
+    }
+    written = [
+        case for fmt in ("accept", "media-range", "accept-text") for case in _beyond(fmt, Accepted)
+    ]
+    every = [*refused["accept"], *refused["media-range"], *written]
+    assert all(report.failed.get(case.id) is None for case in every)
+
+    def failed(case: Case) -> list[str]:
+        return run_suite({"planted.json": Family(cases=[case])}).failed.get(case.id, [])
+
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "READ", _WRONG_COUNTS[wrong], AcceptFormat)
+        for case in [*refused["accept"], *refused["media-range"]]:
+            assert _prefixes(failed(case)) == READ, (wrong, case.id, failed(case))
+        for case in written:
+            assert failed(case) == [], (wrong, case.id)
+    with monkeypatch.context() as planted:
+        _plant_count(planted, "WRITE", _WRONG_COUNTS[wrong], AcceptFormat)
+        # A field refused for its length is refused so by its write as given, with the same count.
+        for case in refused["accept"]:
+            lines = failed(case)
+            assert _prefixes(lines) == {"write"}, (wrong, case.id, lines)
+            assert all("write_str" in line for line in lines), (wrong, case.id)
+        # A field or a range read is refused for a length of its canonical text, with its count.
+        for case in written:
+            lines = failed(case)
+            assert _prefixes(lines) == {"written"}, (wrong, case.id, lines)
+            assert any(" under " in line for line in lines), (wrong, case.id)
+
+
 def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
     suite = _suite()
     for name in FAMILIES:
         run = [c for c in suite[name].cases if not c.capabilities & DECLARED]
         if not run:
             # Every case of the file is of octets, which this port lacks.
-            assert name == "no-utf8.json"
+            assert name in ("field-octets.json", "no-utf8.json")
             continue
         case = run[-1]
         wrong = _wrong(case)
@@ -1212,8 +1333,14 @@ def test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file() -> None:
         assert list(run_suite(changed).failed) == [case.id], name
 
 
-def _wrong(case: Case) -> Case:
+def _wrong(case: Case) -> Case:  # noqa: PLR0911 -- a wrong answer for each kind of case
     match case.outcome:
+        case Refused(reason, None) if case.format == "token-or-quoted-string":
+            return replace(case, outcome=Written('"x"'))
+        case Written(text):
+            return replace(case, outcome=Written(text + "1"))
+        case Accepted(value, written) if case.format in suite_fields.FORMATS:
+            return replace(case, outcome=Accepted(_wrong_value(case.format, value)[0], written))
         case Refused(reason, index):
             return replace(case, outcome=Refused(reason, 0 if index is None else index + 1))
         case Broken(constraint):
@@ -1227,3 +1354,192 @@ def _wrong(case: Case) -> Case:
                 return replace(case, outcome=Accepted(not value, written))
             return replace(case, outcome=Accepted(value | {"type": value["type"] + "x"}, written))
     raise AssertionError("an outcome")
+
+
+# Wrong answers planted in the cases of the field grammar and of ``Accept``.
+
+_ONE_RANGE = {"type": "a", "subtype": "b", "parameters": {}, "weight": 1000}
+
+
+def _beyond(fmt: str, kind: type) -> list[Case]:
+    return _first_and_last(_is(kind, fmt))
+
+
+def _wrong_value(fmt: str, value: Any) -> list[Any]:
+    """Values the case's value is not, each wrong in one member."""
+    if isinstance(value, bool):
+        return [not value]
+    if isinstance(value, int):
+        return [value + 1, *([value - 1] if value else [])]
+    if isinstance(value, str | list) and fmt in ("quoted-string", "field-value", "accept-text"):
+        text = value if isinstance(value, str) else "".join(map(chr, value))
+        return [text + "x", text[1:]] if text else [text + "x"]
+    if fmt == "list-elements":
+        wrong: list[Any] = [[*value, {"from": 0, "to": 1}]]
+        if value:
+            first, last = value[0], value[-1]
+            wrong += [
+                value[1:],
+                [{"from": first["from"] + 1, "to": first["to"]}, *value[1:]],
+                [*value[:-1], {"from": last["from"], "to": last["to"] + 1}],
+            ]
+        return wrong
+    if fmt == "media-range":
+        return [
+            {**value, "type": value["type"] + "x"},
+            {**value, "subtype": value["subtype"] + "x"},
+            {**value, "parameters": {**value["parameters"], "zz": "1"}},
+            {**value, "weight": (value["weight"] + 1) % 1001},
+        ]
+    if fmt == "accept":
+        wrong = [[*value, _ONE_RANGE]]
+        if value:
+            wrong += [value[1:], [{**value[0], "weight": (value[0]["weight"] + 1) % 1001}]]
+            wrong[-1] += value[1:]
+        if len(value) >= 2 and value[0] != value[-1]:
+            wrong += [list(reversed(value))]
+        return wrong
+    raise AssertionError(f"no wrong value of {fmt}")
+
+
+# What each format's checks are, by what is wrong: a value, a refusal's reason or index, or the
+# verdict flipped to a refusal and to a read.
+_BEYOND_CHECKS: dict[str, tuple[Checks, Checks, Checks, Checks]] = {
+    "tchar": (frozenset({"read"}),) * 4,
+    "ows-char": (frozenset({"read"}),) * 4,
+    **dict.fromkeys(
+        (
+            "token",
+            "field-name",
+            "token-end",
+            "token-start",
+            "ows-end",
+            "ows-start",
+            "list-elements",
+        ),
+        (READ,) * 4,
+    ),
+    "quoted-string": (READ | {"try"}, READ, FLIPPED, FLIPPED),
+    "field-value": (READ | {"try"}, READ, FLIPPED, FLIPPED),
+    "media-range": (READ | {"try"}, READ, FLIPPED, FLIPPED | {"written"}),
+    "accept": (READ | {"try"}, REFUSED, FLIPPED | {"write"}, FLIPPED | {"written"}),
+    "accept-text": (frozenset({"written"}),) * 4,
+}
+
+
+def test_finds_a_wrong_answer_of_each_format_of_the_field_grammar_and_of_accept() -> None:
+    planted: Counter[str] = Counter()
+    for fmt, (value_checks, refusal_checks, to_refused, to_read) in _BEYOND_CHECKS.items():
+        for case in _beyond(fmt, Accepted):
+            for wrong in _wrong_value(fmt, _accepted(case) if fmt not in _PLAIN else _plain(case)):
+                _fails(case, replace(case, outcome=Accepted(wrong, None)), value_checks)
+                planted[fmt] += 1
+            if fmt in FLIPS:
+                _fails(case, replace(case, outcome=Refused(FLIPS[fmt], 0)), to_refused)
+                planted[fmt] += 1
+        if fmt not in FLIPS:
+            continue
+        for case in _beyond(fmt, Refused):
+            assert isinstance(case.outcome, Refused)
+            reason, index = case.outcome.reason, case.outcome.index
+            assert index is not None
+            reasons = list(FORMATS[fmt].reasons)
+            other = reasons[(reasons.index(reason) + 1) % len(reasons)]
+            for wrong in (Refused(other, index), Refused(reason, index + 1)):
+                _fails(case, replace(case, outcome=wrong), refusal_checks)
+            if index:
+                _fails(case, replace(case, outcome=Refused(reason, index - 1)), refusal_checks)
+            _fails(case, replace(case, outcome=Accepted(_A_READ[fmt], None)), to_read)
+            planted[fmt] += 4
+    assert planted.keys() == _BEYOND_CHECKS.keys()
+
+
+# The value of an answer that is no object, as a case holds it.
+_PLAIN = frozenset({"tchar", "ows-char", "token", "field-name", "token-end", "token-start"}) | {
+    "ows-end",
+    "ows-start",
+    "quoted-string",
+    "field-value",
+    "accept-text",
+}
+FLIPS = {
+    "quoted-string": "NO_OPENING_QUOTE",
+    "field-value": "CONTROL",
+    "media-range": "NO_SLASH",
+    "accept": "NO_SLASH",
+}
+_A_READ: dict[str, Any] = {
+    "quoted-string": "a",
+    "field-value": "a",
+    "media-range": _ONE_RANGE,
+    "accept": [_ONE_RANGE],
+}
+
+
+def _plain(case: Case) -> Any:
+    assert isinstance(case.outcome, Accepted)
+    return case.outcome.value
+
+
+def test_finds_a_wrong_constraint_of_accept_and_a_wrong_write_of_a_value() -> None:
+    for fmt, checks in (("accept", REFUSED), ("media-range", READ)):
+        for case in _beyond(fmt, Broken):
+            assert isinstance(case.outcome, Broken)
+            other = "min_length" if case.outcome.constraint == "max_length" else "max_length"
+            _fails(case, replace(case, outcome=Broken(other)), checks)
+    for case in _first_and_last(_is(Written, "token-or-quoted-string")):
+        assert isinstance(case.outcome, Written)
+        for text in (case.outcome.text + "x", case.outcome.text[1:]):
+            _fails(case, replace(case, outcome=Written(text)), frozenset({"written"}))
+        _fails(
+            case, replace(case, outcome=Refused("QUOTED_CHARACTER", None)), frozenset({"written"})
+        )
+    for case in _first_and_last(_is(Refused, "token-or-quoted-string")):
+        _fails(case, replace(case, outcome=Written('"x"')), frozenset({"written"}))
+    for case in _first_and_last(_is(Written, "accept-weight")):
+        assert isinstance(case.outcome, Written)
+        weight = int(case.outcome.text)
+        for wrong in (str(weight + 1), f"0{weight}", f"{weight}.0"):
+            _fails(case, replace(case, outcome=Written(wrong)), frozenset({"written"}))
+
+
+def test_finds_an_accept_library_that_is_wrong_in_the_checks_no_planted_case_reaches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fields = _first_and_last(lambda c: _is(Accepted, "accept")(c) and len(_accepted_list(c)) >= 2)
+    ranges = _first_and_last(_is(Accepted, "media-range"))
+    wrong: list[tuple[type, str, Any, list[Case], frozenset[str]]] = [
+        (AcceptFormat, "write", lambda self, value: "", fields, frozenset({"written"})),
+        (AcceptFormat, "is_writable", lambda self, value: False, fields, frozenset({"written"})),
+        (AcceptFormat, "write_str", lambda self, text: "", fields, frozenset({"given"})),
+        (AcceptFormat, "is_writable_str", lambda self, text: False, fields, frozenset({"given"})),
+        (AcceptFormat, "write_media_range", lambda self, value: "", ranges, frozenset({"written"})),
+        (
+            AcceptFormat,
+            "is_writable_media_range",
+            lambda self, value: False,
+            ranges,
+            frozenset({"written"}),
+        ),
+        (Accept, "__eq__", lambda self, other: False, fields, frozenset({"again"})),
+        (MediaRange, "__eq__", lambda self, other: False, ranges, frozenset({"again"})),
+        (Accept, "__hash__", _by_identity, fields, frozenset({"again"})),
+    ]
+    for owner, name, value, cases, expected in wrong:
+        for case in cases:
+            assert suite_fields.judge(case) == []
+            with monkeypatch.context() as patch:
+                patch.setattr(owner, name, value)
+                failed = _prefixes(suite_fields.judge(case))
+            assert expected <= failed <= expected | READ | {"try", "valid"}, (case.id, name, failed)
+
+
+def _by_identity(value: object) -> int:
+    """A hash of each value its own, so that two equal values hash apart."""
+    return id(value)
+
+
+def _accepted_list(case: Case) -> list[Any]:
+    assert isinstance(case.outcome, Accepted)
+    held: list[Any] = case.outcome.value
+    return held

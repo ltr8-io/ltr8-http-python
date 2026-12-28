@@ -13,7 +13,31 @@ from typing import Any
 
 import pytest
 
-from ltr8.http import MediaType, MediaTypeFormat, is_media_type_name
+from ltr8.http import (
+    Accept,
+    AcceptFormat,
+    MediaRange,
+    MediaType,
+    MediaTypeFormat,
+    is_field_name,
+    is_field_value,
+    is_media_type_name,
+    is_ows_char,
+    is_quoted_string,
+    is_tchar,
+    is_token,
+    list_element_end,
+    list_element_start,
+    ows_end,
+    ows_start,
+    parse_field_value,
+    parse_quoted_string,
+    token_end,
+    token_or_quoted_string,
+    token_start,
+    try_parse_field_value,
+    try_parse_quoted_string,
+)
 
 CALLED: list[str] = []
 
@@ -271,6 +295,130 @@ def test_a_name_of_an_option_is_judged_as_the_plain_str_it_holds() -> None:
     assert CALLED == []
 
 
+# Of the field grammar and of ``Accept``: formats that refuse for each length, and texts that each
+# reads and refuses, for each question asked of them.
+_ACCEPT_FORMATS = [
+    AcceptFormat(min_length=4, max_length=40),
+    AcceptFormat.STANDARD,
+]
+_FIELD_TEXTS = [
+    "text/*;q=0.5, text/html, */*;q=0.1",
+    'a/b;x="1,2" , c/d;Q=1',
+    "a/b, ,c/d;q=0",
+    "a/b;q=2",
+    "a/b;q=0.5;q=1",
+    "*/html",
+    "a",
+    "",
+    " a/b",
+    "a/b " + "x" * 50,
+    '"a\\"b" tail',
+    '"unclosed',
+    "tok-en !#$ \t",
+    "field\x01value",
+    "\u00e9/b, \U0001f600",
+]
+
+
+def _fields_asked(text: Any, pos: int, endpos: int) -> list[Callable[[], Any]]:
+    """Every question of the field grammar of a text, or the range of it."""
+    return [
+        partial(function, text, pos, endpos)
+        for function in (
+            token_end,
+            token_start,
+            ows_end,
+            ows_start,
+            is_token,
+            is_field_name,
+            list_element_start,
+            list_element_end,
+            parse_quoted_string,
+            try_parse_quoted_string,
+            is_quoted_string,
+            parse_field_value,
+            try_parse_field_value,
+            is_field_value,
+        )
+    ]
+
+
+def _accept_asked(fmt: AcceptFormat, text: Any, pos: int, endpos: int) -> list[Callable[[], Any]]:
+    """Every read and check of an ``AcceptFormat``, of the text or the range of it."""
+    return [
+        partial(read, text, pos, endpos)
+        for read in (
+            fmt.read,
+            fmt.try_read,
+            fmt.read_media_range,
+            fmt.try_read_media_range,
+            fmt.read_str,
+            fmt.try_read_str,
+            fmt.is_valid,
+            fmt.is_valid_media_range,
+        )
+    ]
+
+
+@pytest.mark.parametrize("which", range(len(_ACCEPT_FORMATS)))
+def test_a_str_subclass_is_read_by_the_field_grammar_and_accept_as_the_str_it_holds(
+    which: int,
+) -> None:
+    fmt = _ACCEPT_FORMATS[which]
+    for text in _FIELD_TEXTS:
+        for before, after in (("", ""), ("\U0001f600x", ';z, "')):
+            whole = before + text + after
+            pos, endpos = len(before), len(before) + len(text)
+            loud = LoudStr(whole)
+            CALLED.clear()
+            for plain_call, loud_call in zip(
+                _fields_asked(whole, pos, endpos) + _accept_asked(fmt, whole, pos, endpos),
+                _fields_asked(loud, pos, endpos) + _accept_asked(fmt, loud, pos, endpos),
+                strict=True,
+            ):
+                assert _answer(loud_call) == _answer(plain_call), (repr(fmt), text)
+            assert CALLED == [], (repr(fmt), text, CALLED)
+        # A write of the text as given, its check, and the writer of a parameter's value.
+        loud = LoudStr(text)
+        CALLED.clear()
+        for plain_call, loud_call in (
+            (partial(fmt.write_str, text), partial(fmt.write_str, loud)),
+            (partial(fmt.is_writable_str, text), partial(fmt.is_writable_str, loud)),
+            (partial(token_or_quoted_string, text), partial(token_or_quoted_string, loud)),
+        ):
+            plain_answer = _answer(plain_call)
+            assert _answer(loud_call) == plain_answer, (repr(fmt), text)
+            if plain_answer[0] == "answered" and plain_answer[1][0] is not bool:
+                assert type(loud_call()) is str
+        assert CALLED == [], (repr(fmt), text, CALLED)
+    # A character asked alone.
+    for char in ("a", "!", " ", "\t", "\x00", "\u00e9", "ab", ""):
+        CALLED.clear()
+        for ask in (is_tchar, is_ows_char):
+            assert _answer(partial(ask, LoudStr(char))) == _answer(partial(ask, char))
+        assert CALLED == [], (char, CALLED)
+
+
+def test_a_field_read_from_a_subclass_holds_plain_strs_and_writes_one() -> None:
+    loud = LoudStr('Text/HTML;Level=1;Q=0.5, */*;q=0.1, a/b;c="d\\"e"')
+    CALLED.clear()
+    accept = AcceptFormat.STANDARD.read(loud)
+    media_range = AcceptFormat.STANDARD.read_media_range(loud, 0, 23)
+    assert CALLED == []
+    for each in (*accept.ranges, media_range):
+        for part in (each.type, each.subtype, *each.parameters, *each.parameters.values()):
+            assert type(part) is str
+    assert media_range == accept.ranges[0]
+    written = AcceptFormat.STANDARD.write(accept)
+    assert type(written) is str
+    assert written == 'text/html;level=1;q=0.5, */*;q=0.1, a/b;c="d\\"e"'
+    assert type(AcceptFormat.STANDARD.write_media_range(media_range)) is str
+    assert type(parse_quoted_string(LoudStr('"a\\"b"'))) is str
+    assert type(parse_field_value(LoudStr("a  b"))) is str
+    assert type(token_or_quoted_string(LoudStr("token"))) is str
+    assert CALLED == []
+
+
 class _Pretender:
     """No ``str``, whose ``__class__`` says it is one, as ``isinstance`` would ask."""
 
@@ -295,6 +443,22 @@ def test_an_object_that_says_it_is_a_str_is_refused_as_no_str() -> None:
         MediaTypeFormat.STANDARD.read("a/b").parameter(fake)
     with pytest.raises(TypeError, match=r"^types\[0\] must be a str, not _Pretender$"):
         MediaTypeFormat(types=[fake])
+    asked: list[Callable[[], Any]] = [
+        partial(AcceptFormat.STANDARD.read, fake),
+        partial(AcceptFormat.STANDARD.is_valid_media_range, fake),
+        partial(AcceptFormat.STANDARD.write_str, fake),
+        partial(parse_quoted_string, fake),
+        partial(list_element_end, fake),
+        partial(token_end, fake),
+    ]
+    for each in asked:
+        with pytest.raises(TypeError, match=r"^the text must be a str, not _Pretender$"):
+            each()
+    with pytest.raises(TypeError, match=r"^the value must be a str, not _Pretender$"):
+        token_or_quoted_string(fake)
+    for ask in (is_tchar, is_ows_char):
+        with pytest.raises(TypeError, match=r"^char must be a str, not _Pretender$"):
+            ask(fake)
 
 
 def _claiming(kind: type, **methods: Any) -> Any:
@@ -313,6 +477,10 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
         given: dict[str, Any] = {name: figure}
         with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
             MediaTypeFormat(**given)
+    for name in ("max_length", "min_length"):
+        given = {name: figure}
+        with pytest.raises(TypeError, match=rf"^{name} must be an int, not Claimingint$"):
+            AcceptFormat(**given)
     # An int that says it is a bool is the int it is, and a figure.
     claimed: Any = type("ClaimingBoolInt", (int,), {"__class__": property(lambda self: bool)})(5)
     assert isinstance(claimed, bool)
@@ -338,7 +506,14 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
 
 def test_an_object_that_says_it_is_a_media_type_or_a_format_is_equal_to_neither() -> None:
     media_type = MediaTypeFormat.STANDARD.read("a/b")
-    for value, kind in ((media_type, MediaType), (MediaTypeFormat.STANDARD, MediaTypeFormat)):
+    accept = AcceptFormat.STANDARD.read("a/b")
+    for value, kind in (
+        (media_type, MediaType),
+        (MediaTypeFormat.STANDARD, MediaTypeFormat),
+        (accept, Accept),
+        (accept.ranges[0], MediaRange),
+        (AcceptFormat.STANDARD, AcceptFormat),
+    ):
         fake = _claiming(kind)
         assert isinstance(fake, kind)
         assert not value == fake  # noqa: SIM201 -- the comparison is the question
