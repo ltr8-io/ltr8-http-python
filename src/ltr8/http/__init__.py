@@ -105,7 +105,8 @@ __all__ = [
     "try_parse_quoted_string",
 ]
 
-# Shown, and pickled, by the name a caller imports it by.
+# Shown, and pickled, by the name a caller imports it by, a nested class by the package and its
+# ``__qualname__``: ``MediaTypeFormat.ReadRefusal``.
 for _public in (
     Accept,
     AcceptConstraintError,
@@ -117,6 +118,8 @@ for _public in (
     MediaType,
     MediaTypeConstraintError,
     MediaTypeFormat,
+    MediaTypeFormat.ReadRefusal,
+    MediaTypeFormat.WriteRefusal,
     MediaTypeParserError,
     MediaTypeSyntaxError,
     is_field_name,

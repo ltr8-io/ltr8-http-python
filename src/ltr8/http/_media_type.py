@@ -151,7 +151,8 @@ class MediaType:
         return f"<MediaType {str(self)!r}>"
 
     def __eq__(self, other: object) -> bool:
-        if not isinstance(other, MediaType):
+        # No class derives from this one, and ``isinstance`` would ask ``other.__class__``.
+        if type(other) is not MediaType:
             return NotImplemented
         return (self._type, self._subtype, self._parameters) == (
             other._type,

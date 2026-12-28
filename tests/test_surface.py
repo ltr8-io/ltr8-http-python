@@ -1,5 +1,6 @@
 """What the library publishes, so that a name is added or removed only on purpose."""
 
+import copy
 import inspect
 import pathlib
 import pickle
@@ -262,6 +263,47 @@ def test_is_named_where_a_caller_imports_it() -> None:
         value = getattr(AcceptFormat, name)
         assert pickle.loads(pickle.dumps(value)) is value
         assert repr(value) == f"AcceptFormat.{name}"
+
+
+def _public_classes() -> list[type]:
+    """Every class of the surface, and every class nested in one as a public attribute."""
+    found: list[type] = []
+    waiting = [getattr(library, name) for name in sorted(library.__all__)]
+    while waiting:
+        member = waiting.pop()
+        if not inspect.isclass(member) or member in found:
+            continue
+        found.append(member)
+        waiting += [
+            value
+            for attribute, value in vars(member).items()
+            if not attribute.startswith("_") and inspect.isclass(value)
+        ]
+    return found
+
+
+def test_every_public_class_names_the_package_and_is_found_by_its_name() -> None:
+    classes = _public_classes()
+    nested = {cls.__qualname__ for cls in classes if "." in cls.__qualname__}
+    assert nested == {"MediaTypeFormat.ReadRefusal", "MediaTypeFormat.WriteRefusal"}
+    for cls in classes:
+        assert cls.__module__ == "ltr8.http", cls.__qualname__
+        # The pair finds the class, so that a pickle by reference and a copy give it back.
+        found: object = library
+        for part in cls.__qualname__.split("."):
+            found = getattr(found, part)
+        assert found is cls, cls.__qualname__
+        assert pickle.loads(pickle.dumps(cls)) is cls
+        assert copy.copy(cls) is cls
+        assert copy.deepcopy(cls) is cls
+    signature = str(inspect.signature(MediaTypeFormat))
+    assert "._" not in signature
+    assert "read_refusal: ltr8.http.MediaTypeFormat.ReadRefusal | None" in signature
+    assert "write_refusal: ltr8.http.MediaTypeFormat.WriteRefusal | None" in signature
+    for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
+        get_type_hints(protocol)
+        for method in REFUSALS:
+            assert "return" in get_type_hints(getattr(protocol, method))
 
 
 def test_every_type_hint_resolves() -> None:
