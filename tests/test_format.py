@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import FrameType
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_type_hints
 
 import pytest
 
@@ -22,6 +22,7 @@ from ltr8.http import (
     MediaTypeConstraintError,
     MediaTypeFormat,
     MediaTypeSyntaxError,
+    Reason,
 )
 from tests import LONE, STANDARD
 
@@ -271,6 +272,69 @@ def test_parts_that_no_read_hands_are_a_value_error_after_the_length() -> None:
     assert broken.value.constraint == "MAX_LENGTH"
     # The subtype ends at the range's end, and not at the text's.
     assert STANDARD.write_value("a/bc", 0, 3, 1, 3) == "a/b"
+
+
+# A range refused for each reason a read gives, at the range's first index, within it, and at its
+# last, and the end, where the reason names it.
+_REFUSED_RANGES = (
+    ("@ext/plain", "TYPE_CHARACTER", 0),
+    ("text/pl@in", "SUBTYPE_CHARACTER", 7),
+    ("text/plai@", "SUBTYPE_CHARACTER", 9),
+    ("/plain", "TYPE_LENGTH", 0),
+    ("text/", "SUBTYPE_LENGTH", 5),
+    ("text/plain ", "TRAILING_WHITESPACE", 10),
+    ('text/plain;a=b"', "SEPARATOR", 14),
+    ("text/plain;a b", "PARAMETER_NAME", 12),
+    ('text/plain;a="b', "UNCLOSED_QUOTE", 13),
+    ('text/plain;a="\\\x01"', "QUOTED_PAIR", 14),
+    ('text/plain;a="\x01"', "QUOTED_CHARACTER", 14),
+    ("text/plain;a=", "NO_VALUE", 13),
+    ("text/plain;a=1;A=2", "DUPLICATE_PARAMETER", 15),
+    ("*/plain", "MEDIA_RANGE", 0),
+    ("text/*", "MEDIA_RANGE", 5),
+    ("textplain", "NO_SLASH", None),
+)
+
+
+def _found_parts(text: str, pos: int, endpos: int) -> tuple[int, int]:
+    """Where a read finds the ``/`` and the subtype's end in the range, by the hub's rule."""
+    slash = text.find("/", pos, endpos)
+    if slash < 0:
+        return endpos, endpos
+    end = slash + 1
+    while end < endpos and text[end] not in "; \t":
+        end += 1
+    return slash, end
+
+
+def test_a_write_by_parts_of_a_range_refuses_at_the_index_the_read_of_the_range_gives() -> None:
+    reasons = {reason for _, reason, _ in _REFUSED_RANGES}
+    assert reasons == set(get_args(Reason))
+    for given, reason, at in _REFUSED_RANGES:
+        # Text on both sides, a character beyond U+FFFF before, that a read past either end takes.
+        text = "x\U0001f600" + given + "@;a"
+        pos, endpos = 2, 2 + len(given)
+        slash, subtype_end = _found_parts(text, pos, endpos)
+        with pytest.raises(MediaTypeSyntaxError) as read:
+            STANDARD.read(text, pos, endpos)
+        with pytest.raises(MediaTypeSyntaxError) as written:
+            STANDARD.write_value(text, pos, endpos, slash, subtype_end)
+        expected = None if at is None else pos + at
+        assert (read.value.reason, read.value.index) == (reason, expected), given
+        assert (written.value.reason, written.value.index) == (reason, expected), given
+        # The message names the same index, counted in the caller's own text.
+        assert str(written.value) == str(read.value), given
+        assert not STANDARD.is_writable_value(text, pos, endpos, slash, subtype_end)
+        # The library's refusal given by its name is the library's refusal.
+        named = MediaTypeFormat(write_refusal=MediaTypeFormat.DEFAULT_WRITE_REFUSAL)
+        with pytest.raises(MediaTypeSyntaxError) as by_name:
+            named.write_value(text, pos, endpos, slash, subtype_end)
+        assert by_name.value.index == expected
+        # A caller's refusal is handed the range's text, its index from that text's start.
+        mine = MediaTypeFormat(write_refusal=Refusal())
+        with pytest.raises(Caught) as caught:
+            mine.write_value(text, pos, endpos, slash, subtype_end)
+        assert caught.value.handed == ("syntax", given, mine, reason, at), given
 
 
 def test_the_librarys_refusals_hold_nothing_of_what_they_are_handed() -> None:

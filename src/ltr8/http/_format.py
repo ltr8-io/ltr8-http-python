@@ -472,8 +472,10 @@ class MediaTypeFormat:
 
         Raises:
             Exception: what the format's ``write_refusal`` answers where the read would refuse the
-                range: handed the range's text, the caller's ``str`` where the range is all of it,
-                with each index counted from the range's start; or, of its length, no text.
+                range. The library's own refuses for the reason at the index the read of the range
+                gives, counted from the start of ``text``. A caller's is handed the range's text,
+                the caller's ``str`` where the range is all of it, with each index counted from
+                the range's start; or, of its length, no text.
             ValueError: if the length is within the bounds and ``slash`` or ``subtype_end`` is not
                 where a read finds it, which no read hands a value function.
             TypeError: if the text is no ``str`` or an index is no ``int``.
@@ -607,8 +609,11 @@ class MediaTypeFormat:
         self, text: str, start: int, fault: SyntaxFault | LengthFault | Constraint
     ) -> Exception:
         """The write refusal of a range that starts at ``start`` of the caller's text, whose
-        own text is ``text``: each index is moved to count from the range's start."""
+        own text is ``text``. The library's own counts an index from the caller's text's start, as
+        a read of the range does; a caller's is handed the range's text, an index from its start."""
         if isinstance(fault, SyntaxFault):
+            if self._write_refusal is _WRITE:
+                return syntax_error(fault.reason, fault.at)
             at = None if fault.at is None else fault.at - start
             return self._write_refusal.syntax(text, self, fault.reason, at)
         if isinstance(fault, LengthFault):
