@@ -69,11 +69,13 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A media type | 1,024 | 8,192 |" in PROSE
     assert "| An `Accept` field, or a media range read alone | 1,024 | 8,192 |" in PROSE
-    assert "17,923 cases of 38 files" in PROSE
+    assert "18,425 cases of 38 files" in PROSE
+    assert "written to version 3 of the case format" in PROSE
     assert "skips the 471 cases of octets" in PROSE
+    assert "It runs the other 17,954" in PROSE
     assert "it runs the 385 cases of one" in PROSE
     assert "it runs the 164 cases of that" in PROSE
-    assert "It runs 17,452 and skips 471" in PROSE
+    assert "the 380 cases of `write_options`, the 421 of `write_reasons` and the 187 of" in PROSE
     # The figures are those the library holds.
     assert MediaTypeFormat(max_length=8192).max_length == 8192
     with pytest.raises(ValueError, match="above 8192"):
