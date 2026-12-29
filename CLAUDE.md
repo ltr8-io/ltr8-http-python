@@ -91,9 +91,15 @@ suite is also run by hand on 3.11.4 before a change to a pattern.
 - `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-http` where that
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
   another commit, fails the tests and is never skipped.
-- `LTR8_HUB_HTTP` names another checkout of the hub to read the cases of, so that a change to the
-  suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
-  reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
+- `LTR8_HUB_HTTP` names another directory of the hub's suite to read the cases of. A git checkout of
+  the hub is held by its own commit: its `HEAD` must be `SUITE_PIN`, nothing under its
+  `conformance/` may differ from that commit, each file compared with the commit's blob so that no
+  index flag or ignore hides a change, and a `PIN` in it is not read. Any other directory is held by
+  its `PIN`, as `.suite/` is. To try a change to the suite before the pin moves, commit it in a
+  clone of the hub, set `SUITE_PIN` to that commit in the working tree alone, uncommitted, and name
+  the clone. With it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give
+  `--out` a directory `conformance/cases` within one that holds a `PIN` of the pin, and name that
+  directory.
 - `python scripts/measure.py` prints the time and the memory of a read and of the dearest refusal
   at the greatest length, which the README's What a read costs states. No test holds a clock.
 
@@ -184,27 +190,25 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   range. A string of fewer than three code points is not looked for whole, and 588 refused cases
   have a text of one or two; each format that reads a text names its whole input as a part
   (`hidden_parts`), which is held where the text read again with its letters and digits moved
-  gives the same refusal, and the reads where it gives another are counted under `NOT HELD:`. At
-  this pin 167 cases fail, for two holds of the shared reader that the manager has: a
-  `FieldSyntaxError` is the syntax refusal of `parse_quoted_string` and `parse_field_value` and
-  the refusal of a value `token_or_quoted_string` cannot write, which the hub's `docs/surface.md`
-  names, and the reader gives a class one kind (164 cases); and the word `text` of a length
-  refusal's message is found as the type `text` of a value written (3 cases).
+  gives the same refusal, and the reads where it gives another are counted under `NOT HELD:`.
 - **What the adapter states and no reader holds** is listed first in the run's notes, under
   `NOT HELD:`: the four sections of the README stated as asking a port nothing, The reasons, The
   options, The choices and The tools; each format's naming of its whole input as a part no refusal
   holds, and the reads in which moving it changed the refusal, so that nothing was held; and the
-  two formats of no such part, `token-or-quoted-string` and `accept-weight`, which read no text. No
-  write declines a value. Six values of the suite, of 8,193 code points, are made by the library's
-  own makers, since no public read makes them: `choice-length-limit.write-upper-bound.3` and `.4`
-  by `MediaType._of`, `choice-accept-length.write-upper-bound.11` and `.12` by `MediaRange._made`,
-  and `choice-accept-length.write-upper-bound.4` and `.5` by `Accept._of`. A seventh,
+  two formats of no such part, `token-or-quoted-string` and `accept-weight`, which read no text;
+  and `is_ows_char`, `is_media_type_name` and `is_tchar`, each stated `ranged=False`, so that no
+  range of a text is asked of it. No write declines a value. Six values of the suite, of 8,193 code
+  points, are made by the library's own makers, since no public read makes them:
+  `choice-length-limit.write-upper-bound.3` and `.4` by `MediaType._of`,
+  `choice-accept-length.write-upper-bound.11` and `.12` by `MediaRange._made`, and
+  `choice-accept-length.write-upper-bound.4` and `.5` by `Accept._of`. A seventh,
   `choice-accept-length.write-upper-bound.6`, is read from its ranges joined by bare commas, a text
   of 8,192. Every other value is read from its canonical text, by a format whose `max_length` is
   8,192.
-- **The list rule is asked of a whole text alone.** Its answer is an array of places, and the
-  reader maps only the fields of an answer that it names, so `list-elements` is asked of no range
-  through the suite; `tests/test_fields.py` walks a list in a range of a larger text
+- **The list rule is asked of a range too.** Its answer is an array of places, and the reader
+  maps the `from` and `to` of each (`indexes=("[].from", "[].to")`), so each of the 1,231 cases of
+  `list-elements` is asked of a range of a larger text in each of its forms;
+  `tests/test_fields.py` walks a list in a range as well
   (`::test_a_list_in_a_range_is_walked_as_alone_each_place_from_the_larger_text_s_start`).
 - **A suite that is not fetched, or is of another commit, fails** and never skips
   (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and

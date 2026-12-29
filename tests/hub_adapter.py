@@ -830,14 +830,19 @@ def _field_formats() -> dict[str, FormatAdapter]:
             reads_octets=False,
             hidden_parts=_whole_input,
         )
-    # The list rule's answer is an array of indexes, which no field of a read's answer can name
-    # (``Read.indexes`` names the fields of a mapping): the walk is asked of the whole text alone.
     out["list-elements"] = FormatAdapter(
         listing=LISTINGS["list-elements"],
         factory="list_element_start",
         make=_functions(list_element_start=_walk),
         refusal_class={},
-        reads=(Read("list_element_start", "raising", answer=_through_elements, ranged=False),),
+        reads=(
+            Read(
+                "list_element_start",
+                "raising",
+                answer=_through_elements,
+                indexes=("[].from", "[].to"),
+            ),
+        ),
         reads_octets=False,
         hidden_parts=_whole_input,
     )
@@ -928,7 +933,7 @@ ADAPTER = Adapter(
             "by is_ows_char": 764,
             "by is_tchar": 764,
             "by is_token": 3_179,
-            "by list_element_start": 2_462,
+            "by list_element_start": 6_154,
             "by ows_end": 1_354,
             "by ows_start": 1_354,
             "by parse_field_value": 15_447,
@@ -978,6 +983,9 @@ ADAPTER = Adapter(
             "is_writable_str": 26_531,
             "is_writable_value": 3_929,
             "is_writable_value again": 236,
+            "list_element_start(a range of a str in its own characters)": 1_230,
+            "list_element_start(a range of a str)": 1_231,
+            "list_element_start(a range of a str beside lone surrogates)": 1_231,
             "list_element_start(str)": 1_231,
             "list_element_start(a str whose methods lie)": 1_231,
             "ows_end(a range of a str in its own characters)": 270,
