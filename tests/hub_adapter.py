@@ -654,8 +654,8 @@ _OF_ACCEPT = {
     "try_read_str": "the same",
     "write": "a write of a field, asked of accept, and of accept-text through more",
     "is_writable": "the check of a write of a field, asked of accept",
-    "write_str": "the write of a field's text, asked of accept",
-    "is_writable_str": "its check, asked of accept",
+    "write_str": "the write of a field's text, asked of accept and accept-text",
+    "is_writable_str": "its check, asked of accept and accept-text",
 }
 _OF_RANGE = {
     "read_media_range": "a read of one element, asked of media-range",
@@ -680,10 +680,12 @@ def _accept_format(kind: str) -> FormatAdapter:
         write_text = WriteText("write_str", "is_writable_str")
     else:
         unasked |= _OF_RANGE | {k: v for k, v in _OF_ACCEPT.items() if not k.endswith("read")}
-        unasked = {k: v for k, v in unasked.items() if k not in {e.name for e in _accept_reads()}}
+        asked = {e.name for e in _accept_reads()} | {"write_str", "is_writable_str"}
+        unasked = {k: v for k, v in unasked.items() if k not in asked}
         reads = _accept_reads(_through_canonical)
         writes = ()
-        write_text = None
+        # The write of a text, as given, is asked of the parser the case is asked of, as of accept.
+        write_text = WriteText("write_str", "is_writable_str")
     return FormatAdapter(
         listing=LISTINGS[kind],
         factory="AcceptFormat",
@@ -923,11 +925,11 @@ ADAPTER = Adapter(
             "MediaTypeFormat": 43,
             "MediaTypeFormat with the reader's refusals": 43,
             "by Accept": 262,
-            "by AcceptFormat": 191_353,
-            "by AcceptFormat with the reader's refusals": 191_353,
+            "by AcceptFormat": 191_435,
+            "by AcceptFormat with the reader's refusals": 191_435,
             "by MediaTypeFormat": 99_413,
             "by MediaTypeFormat with the reader's refusals": 99_413,
-            "by STANDARD": 277_275,
+            "by STANDARD": 277_357,
             "by is_field_name": 3_179,
             "by is_media_type_name": 684,
             "by is_ows_char": 764,
@@ -980,7 +982,7 @@ ADAPTER = Adapter(
             "is_writable": 9_143,
             "is_writable again": 236,
             "is_writable_media_range": 908,
-            "is_writable_str": 26_531,
+            "is_writable_str": 26_654,
             "is_writable_value": 3_929,
             "is_writable_value again": 236,
             "list_element_start(a range of a str in its own characters)": 1_230,
@@ -1076,7 +1078,7 @@ ADAPTER = Adapter(
             "write": 9_143,
             "write again": 236,
             "write_media_range": 908,
-            "write_str": 26_531,
+            "write_str": 26_654,
             "write_value": 3_929,
             "write_value again": 236,
         },
