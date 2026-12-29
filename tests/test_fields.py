@@ -170,3 +170,26 @@ def test_a_list_is_walked_in_place_and_a_quoted_comma_separates_nothing() -> Non
     assert list_element_end('a"\\') == 3
     assert list_element_start("   ") == 0
     assert list_element_start(" ,a") == 2
+
+
+def _elements(text: str, pos: int, endpos: int) -> list[tuple[int, int]]:
+    found = []
+    start = list_element_start(text, pos, endpos)
+    while start < endpos:
+        end = list_element_end(text, start, endpos)
+        assert pos <= start < end <= endpos, (start, end)
+        found.append((start, end))
+        start = list_element_start(text, end, endpos)
+    return found
+
+
+def test_a_list_in_a_range_is_walked_as_alone_each_place_from_the_larger_text_s_start() -> None:
+    # The suite's reader asks the list rule of a whole text alone: an answer that is an array of
+    # places is no field it maps from a range. Beside the range stand a comma and an element, which
+    # a walk past either end would take, and a character beyond U+FFFF before it.
+    before, after = "\U0001f600a,", ",a"
+    for text in ('a;x=",", ,\tb , "c\\"," ,', " a", "a ", ",", ", ,", "a,,b", 'a"b, c', "   "):
+        alone = _elements(text, 0, len(text))
+        pos = len(before)
+        within = _elements(before + text + after, pos, pos + len(text))
+        assert within == [(start + pos, end + pos) for start, end in alone], text

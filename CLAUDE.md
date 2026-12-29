@@ -32,7 +32,7 @@ whose `CLAUDE.md` describes the flow across repositories. The hub holds what eve
   answers. The tests here read it at the hub commit `SUITE_PIN` names;
 - `docs/surface.md`, each public name in each language;
 - `docs/differences.md`, the differences between ports that are deliberate, and the capabilities a
-  port lacks. This port lacks `octets`, and 310 cases are skipped;
+  port lacks. This port lacks `octets`, and 471 cases are skipped;
 - `docs/releasing.md`, the rules every release keeps.
 
 Three of the project's rules bear on every change here:
@@ -91,9 +91,15 @@ suite is also run by hand on 3.11.4 before a change to a pattern.
 - `scripts/fetch-suite.sh` takes the suite from the sibling checkout `../ltr8-http` where that
   holds the commit, and otherwise from GitHub, with no token. A suite that is not fetched, or is of
   another commit, fails the tests and is never skipped.
-- `LTR8_HUB_HTTP` names another checkout of the hub to read the cases of, so that a change to the
-  suite is tried before the pin moves. With it, the hub's `ltr8cases.py plant` shows that the
-  reader finds a fault: give `--out` a directory `conformance/cases` within the one it names.
+- `LTR8_HUB_HTTP` names another directory of the hub's suite to read the cases of. A git checkout of
+  the hub is held by its own commit: its `HEAD` must be `SUITE_PIN`, nothing under its
+  `conformance/` may differ from that commit, each file compared with the commit's blob so that no
+  index flag or ignore hides a change, and a `PIN` in it is not read. Any other directory is held by
+  its `PIN`, as `.suite/` is. To try a change to the suite before the pin moves, commit it in a
+  clone of the hub, set `SUITE_PIN` to that commit in the working tree alone, uncommitted, and name
+  the clone. With it, the hub's `ltr8cases.py plant` shows that the reader finds a fault: give
+  `--out` a directory `conformance/cases` within one that holds a `PIN` of the pin, and name that
+  directory.
 - `python scripts/measure.py` prints the time and the memory of a read and of the dearest refusal
   at the greatest length, which the README's What a read costs states. No test holds a clock.
 
@@ -166,48 +172,59 @@ Each is easy to break silently; the test that holds it is named, and was seen to
 broken, but for one: the length's order, the least first, cannot be seen to fail, since a
 `min_length` above the `max_length` makes no format, so that no text is refused for both.
 
-- **Every case of the suite is asked, and passes**: 17,923 at the pin, of which 17,452 are run and
-  471, the cases of `octets` (the port lacks that capability), are skipped, with the count of each
-  file asserted (`test_conformance_suite.py::test_answers_every_case` and
-  `::test_asks_every_case_there_is`). The formats beyond the media type are judged in
-  `tests/suite_fields.py`, each read of a range inside a larger text whose characters on either side
-  would change the answer. Each is asked of the format made with its options and, where
-  it sets none, of `MediaTypeFormat.STANDARD`: of each read, to a media type, through a value
-  function and of the text as given, of one with the caller's refusal, of the read that answers
-  None, of the one that answers whether, and of a range of a larger text; and of each write, of the
-  media type read, of the text as given and of its parts, which refuse as the read refuses
-  (`::test_asks_the_writer_of_every_accepted_case_of_text`). A case is never changed to fit the
-  port. The six cases of an option below 0 are run, and each is refused.
+- **Every case of the suite is asked**: 18,425 at the pin, of version 3 of the case format, of
+  which 17,954 are run and 471, the cases of `octets` (the port lacks that capability), are
+  skipped: the 385 of a lone surrogate, the 164 of `QUOTED_CHARACTER`, the 380 of
+  `write_options`, the 421 of `write_reasons` and the 187 of `count` among those run. The suite's
+  reader is `tests/hub/`, the same bytes in every Python port, copied from ltr8-datetime-python,
+  and `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library.
+  The count of each file and each capability is asserted, and the capabilities, the README's
+  tables, its own sections and the spellings out of bounds are held to the adapter's listing both
+  ways (`test_hub_suite.py::test_the_suite_passes`). Each case is asked of every read of the format
+  made of its options, of `STANDARD` where it sets none and of one made with the reader's caller
+  refusals, of a `str` and of a range of one in a larger text, of every write and every check, and
+  each figure of the run is the adapter's exactly, and held to a count of the case files
+  (`::test_the_figures_are_counted_from_the_cases`). A case is never changed to fit the port. A
+  refusal is compared exactly, its kind, its reason or constraint, its index, its count and its
+  bound, of a read and of a write, and holds nothing of the caller's text or its surroundings in a
+  range. A string of fewer than three code points is not looked for whole, and 588 refused cases
+  have a text of one or two; each format that reads a text names its whole input as a part
+  (`hidden_parts`), which is held where the text read again with its letters and digits moved
+  gives the same refusal, and the reads where it gives another are counted under `NOT HELD:`.
+- **What the adapter states and no reader holds** is listed first in the run's notes, under
+  `NOT HELD:`: the four sections of the README stated as asking a port nothing, The reasons, The
+  options, The choices and The tools; each format's naming of its whole input as a part no refusal
+  holds, and the reads in which moving it changed the refusal, so that nothing was held; and the
+  two formats of no such part, `token-or-quoted-string` and `accept-weight`, which read no text;
+  and `is_ows_char`, `is_media_type_name` and `is_tchar`, each stated `ranged=False`, so that no
+  range of a text is asked of it. No write declines a value. Six values of the suite, of 8,193 code
+  points, are made by the library's own makers, since no public read makes them:
+  `choice-length-limit.write-upper-bound.3` and `.4` by `MediaType._of`,
+  `choice-accept-length.write-upper-bound.11` and `.12` by `MediaRange._made`, and
+  `choice-accept-length.write-upper-bound.4` and `.5` by `Accept._of`. A seventh,
+  `choice-accept-length.write-upper-bound.6`, is read from its ranges joined by bare commas, a text
+  of 8,192. Every other value is read from its canonical text, by a format whose `max_length` is
+  8,192.
+- **The list rule is asked of a range too.** Its answer is an array of places, and the reader
+  maps the `from` and `to` of each (`indexes=("[].from", "[].to")`), so each of the 1,231 cases of
+  `list-elements` is asked of a range of a larger text in each of its forms;
+  `tests/test_fields.py` walks a list in a range as well
+  (`::test_a_list_in_a_range_is_walked_as_alone_each_place_from_the_larger_text_s_start`).
 - **A suite that is not fetched, or is of another commit, fails** and never skips
-  (`test_conformance_suite.py::test_a_suite_that_is_not_fetched_fails` and
-  `::test_the_pin_is_one_commit_and_the_suite_is_that_commit`). A wrong answer in a copy of the
-  cases fails it, in each member a case can state and in the last case of each file
-  (`::test_finds_a_wrong_reason_and_a_wrong_index` and the tests after it, and
-  `::test_a_wrong_answer_in_a_copy_of_the_whole_suite_fails_each_file`).
-- **The suite's reader passes over nothing it does not know** (`test_suite_reader.py`). A `refused`
-  that carries a `value` is a fault here, and so is a case that writes a value and holds options.
-  `suite_reader.py` knows nothing of media types, so that another port can take it.
+  (`::test_a_checkout_at_another_commit_or_none_is_a_fault` and
+  `::test_the_environment_names_a_checkout_held_to_the_pin`). Each plant the hub's tool makes, and
+  each table of the README planted, fails the reader alone by the hold it names
+  (`::test_each_plant_of_the_hub_fails_by_its_hold`,
+  `::test_each_table_of_the_readme_is_held_both_ways`), but one: the tool's plant of a
+  `max_length` of 7 on `choice-accept-length.write-default.1`, a value written in 1,024 code
+  points, which the port refuses, so that the case fails beside the fault named. So does
+  an answer planted in the library: each entry point answered wrong, or left out, fails the first
+  case that asks it (`::test_each_entry_planted_wrong_fails`, `::test_each_entry_left_out_fails`).
+- **The suite's reader passes over nothing it does not know**: `tests/hub/test_reader.py` runs it
+  over a made-up library and hub (`tests/hub/made_up.py`), each of whose plants fails by the hold
+  that catches it. The reader knows nothing of media types, so that another port can take it.
 - **No test is skipped**: a skip would pass where the suite is not fetched (`tests/conftest.py`,
-  `test_conformance_suite.py::test_no_test_skips_and_one_that_does_fails`). A wrong answer planted
-  in a case fails exactly the checks it should, no more or fewer, in each member of a value, in a
-  refused text planted as accepted and the other way, in each option and in the last name of a
-  list (`::test_finds_each_member_of_a_value_wrong`, `::test_finds_a_wrong_option`,
-  `::test_finds_each_option_of_a_list_wrong_at_its_last_name`,
-  `::test_finds_options_that_admit_something_and_a_format_that_is_made_of_none`), and a library that
-  is wrong in what no case plants is found too
-  (`::test_finds_a_library_that_is_wrong_in_the_checks_that_no_planted_case_reaches`). The same
-  holds of the field grammar and of `Accept`
-  (`::test_finds_a_wrong_answer_of_each_format_of_the_field_grammar_and_of_accept`,
-  `::test_finds_a_wrong_constraint_of_accept_and_a_wrong_write_of_a_value`,
-  `::test_finds_an_accept_library_that_is_wrong_in_the_checks_no_planted_case_reaches`).
-- **The count of a length refusal is compared exactly**, of a read and of a write: the code points
-  of the case's text or the range read, of the text as given to `write_str`, and of the case's
-  written text where a media type read is written under a bound one past its length on either
-  side, with the bound. The same holds of a field and of a range, the canonical text of each, and
-  of `accept-text` the case's. A count planted one more and one less in the library's own refusal
-  fails the runner, of a read and of a write
-  (`test_conformance_suite.py::test_finds_a_wrong_count_of_a_length_read_and_written`,
-  `::test_finds_a_wrong_count_of_a_length_of_accept_read_and_written`).
+  `tests/hub/test_reader.py::test_no_test_is_skipped`).
 - **The library agrees with a second reading** that shares no code with it, hand-coded from the
   contract, one character at a time, over every text of a small alphabet to six characters, over
   every one after `a/b`, over random texts with options, over names, and over a text of many

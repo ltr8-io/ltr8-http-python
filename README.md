@@ -253,16 +253,20 @@ among them, is an `Accept` of no range, and every media type's weight in it is 0
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names:
-17,923 cases of 38 files, of the media type, the field grammar and `Accept`. The port reads a `str`
-and no `bytes`, so it lacks the capability `octets` and skips the 471 cases of octets; it holds a
-lone surrogate, so it runs the 385 cases of one, and its writer of a parameter's value refuses for
-`QUOTED_CHARACTER`, so it runs the 164 cases of that. It runs 17,452 and skips 471. Each case is
-asked of the format made of its options or of none: of each read, of the read that answers `None`
-and the one that answers whether, of the read of a value, of a range of a larger text whose
-characters on either side would change the answer if they were read, and of each write, of the
-text as given, of the value read and of its parts. A wrong answer planted in a copy of the cases is
-shown to fail the reader, in each member that a case can state.
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 18,425
+cases of 38 files, of the media type, the field grammar and `Accept`, written to version 3 of the
+case format. The port reads a `str` and no `bytes`, so it lacks the capability `octets` and skips
+the 471 cases of octets. It runs the other 17,954: it holds a lone surrogate, so it runs the 385
+cases of one; its writer of a parameter's value refuses for `QUOTED_CHARACTER`, so it runs the 164
+cases of that; and its writes take their options, refuse with the reason or the constraint as data
+and carry a length's count, so it runs the 380 cases of `write_options`, the 421 of
+`write_reasons` and the 187 of `count`. Each case is asked of the format made of its options, of
+`STANDARD` where it sets none, and of one made with the reader's own refusals: of each read, of the
+read that answers `None` and the one that answers whether, of the read of a value, of a range of a
+larger text, of each write and its check, of the text as given, of the value read and of its
+parts. A refusal is compared exactly, its reason or constraint, its index, its count and its
+bound, and holds nothing of the text. A wrong answer planted in a copy of the cases, or in the
+library, is shown to fail the reader.
 
 ## The limits
 
