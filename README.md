@@ -229,9 +229,9 @@ exception to raise; a format refuses one that lacks a method with a `TypeError` 
 index)` and `WriteRefusal.constraint(text, fmt, constraint, slash, subtype_end)` are handed text and
 never a `MediaType`: the caller's `str` of `write_str`, the range of `write_value`, or the canonical
 text of a `MediaType` that `refuse_parameters` or an option on the value refuses, made only for the
-refusal; each index counts from the start of the text handed, and a `MediaType` refused for
-`PARAMETER` names none: its `index` is `None`.
-`WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
+refusal; each index counts from the start of the text handed, and of a `MediaType` refused for
+`PARAMETER` it is the first parameter of the canonical text, where the read of that text refuses
+it. `WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
 The library's own refusal of a range of `write_value` is that of the read of the range: the reason,
 and the index counted from the start of the caller's whole text.
 
@@ -412,10 +412,10 @@ A refusal holds nothing of the text.
   project's: RFC 9110 chooses none. It is never longer than the text read.
 - **The suffix** is the text after the last `+` of the subtype, which is empty where the subtype
   ends in `+`, and `None` where it holds none.
-- **A refusal's index counts code points** from the start of the text passed. Two refusals name
-  no position, and their index is `None`: the reason `NO_SLASH`, and `PARAMETER` of a write of a
-  `MediaType`, which writes no text the caller gave. -1 would be an index in Python, where
-  `text[-1]` is the last character. Each other refusal has an `int`.
+- **A refusal's index counts code points** from the start of the text passed, or of a write of a
+  value, of the text the write would have written. The reason `NO_SLASH` names no position, and
+  its index is `None`: -1 would be an index in Python, where `text[-1]` is the last character.
+  Each other reason has an `int`.
 - **A `MediaTypeConstraintError` holds neither the text nor the media type.** It names the option.
   A caller who wants the media type that an option refused reads the text with a format that has
   no option on the media type, and asks `fmt.is_writable(media_type)`, or gives a
@@ -424,8 +424,8 @@ A refusal holds nothing of the text.
   first character, after a `;` and the spaces and tabs that follow it, before any fault of its own
   and in the order the other reasons are met: `text/html;a` is refused for `PARAMETER` at 10, and
   not for `PARAMETER_NAME` at 11. It names no constraint. A write of a media type with a parameter
-  under it is refused for the same reason, after its length and before `types` and `suffixes`,
-  naming no index.
+  under it is refused for the same reason, after its length and before `types` and `suffixes`, at
+  the first parameter of its canonical text, as the read of that text refuses it.
 - **The options on the media type are judged after the text is read**, in the order `types`,
   `suffixes`, and a text that is no media type is refused for that first. A list is a set: a name
   twice admits what it would once. `suffixes=["json"]` admits the

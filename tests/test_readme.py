@@ -92,7 +92,7 @@ def test_states_the_limits_and_the_conformance_counts() -> None:
 
 
 def test_states_the_reasons_the_refusals_and_what_the_library_judges_by() -> None:
-    assert "their index is `None`: the reason `NO_SLASH`, and `PARAMETER` of a write" in PROSE
+    assert "The reason `NO_SLASH` names no position, and its index is `None`" in PROSE
     assert "`MEDIA_RANGE`" in PROSE
     assert "Python 3.11 or later" in PROSE
     assert sys.version_info >= (3, 11)
