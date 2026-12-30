@@ -33,9 +33,10 @@ port; its patch is this port's own.
   spaces and tabs that follow it, before any fault of the parameter's own. An empty parameter is
   none, so `text/plain;` and `text/plain; ;` are read. A fault in the type or the subtype, and a
   length, are refused first. A write of a media type with a parameter under it is refused for the
-  same reason, after the length and before `types` and `suffixes`, with an `index` of `None`, and a
-  write of a text, whole or by parts, at the index its read gives. A caller that matches every
-  reason keeps a default arm.
+  same reason, after the length and before `types` and `suffixes`, at the index the read of its
+  canonical text gives, the first parameter's, and a caller's `write_refusal` is handed that text
+  and that index. A write of a text, whole or by parts, is refused at the index its read gives. A
+  caller that matches every reason keeps a default arm.
 - `MediaTypeConstraintError.count`: a length refusal holds the count beside the bound, the code
   points of the text or range read, or of the text a write would have written. It is `None` on
   every other constraint, and the message is as it was. It is the fourth of `args`, the break

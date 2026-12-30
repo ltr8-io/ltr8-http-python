@@ -57,7 +57,8 @@ class MediaTypeSyntaxError(MediaTypeParserError):
             - ``'PARAMETER'``: under ``refuse_parameters``, a parameter begins at ``index``, after
               a ``;`` and the spaces and tabs that follow it. It is met before any fault of the
               parameter's own; an empty parameter, as of ``a/b;``, is none. A write of a
-              ``MediaType`` with a parameter is refused for it with no ``index``.
+              ``MediaType`` with a parameter is refused for it at the first parameter of the
+              canonical text it would have written.
             - ``'PARAMETER_NAME'``: a parameter is not a name of token characters and then ``=``.
             - ``'UNCLOSED_QUOTE'``: the quoted value that opens at ``index`` is never closed.
             - ``'QUOTED_PAIR'``: the ``\\`` at ``index`` is not followed by a tab, a space or a
@@ -69,9 +70,9 @@ class MediaTypeSyntaxError(MediaTypeParserError):
             - ``'DUPLICATE_PARAMETER'``: the parameter that begins at ``index`` is named, without
               ASCII case, as an earlier one is.
         index: Where, as an index of code points into the text passed, and not into the part that
-            ``pos`` and ``endpos`` gave. It is None in two cases, which name no position: for
-            ``'NO_SLASH'``, and for ``'PARAMETER'`` of a write of a ``MediaType``, which writes no
-            text the caller gave. It is an ``int`` for every other refusal.
+            ``pos`` and ``endpos`` gave. It is None for ``'NO_SLASH'``, which names no position,
+            and an ``int`` for every other reason. Of a write of a ``MediaType``, it is an index
+            into the canonical text the write would have written, as its read would give.
     """
 
     reason: Reason
@@ -130,8 +131,7 @@ class MediaTypeConstraintError(MediaTypeParserError):
 
 def syntax_error(reason: Reason, at: int | None) -> MediaTypeSyntaxError:
     """The library's refusal of a text, which holds its reason and index and nothing of it."""
-    message = _MESSAGES[reason] if at is not None else _UNPLACED.get(reason, _MESSAGES[reason])
-    return MediaTypeSyntaxError(message.format(at), reason, at)
+    return MediaTypeSyntaxError(_MESSAGES[reason].format(at), reason, at)
 
 
 _MESSAGES: dict[Reason, str] = {
@@ -150,10 +150,6 @@ _MESSAGES: dict[Reason, str] = {
     "QUOTED_CHARACTER": "the character at index {0} is not one that a quoted value holds",
     "NO_VALUE": "index {0} is where a quoted value or a token character is missing after the '='",
     "DUPLICATE_PARAMETER": "the parameter at index {0} repeats the name of an earlier one",
-}
-# The message of a reason where it names no position: a write of a value refused for a parameter.
-_UNPLACED: dict[Reason, str] = {
-    "PARAMETER": "the media type has a parameter, and refuse_parameters refuses one",
 }
 
 

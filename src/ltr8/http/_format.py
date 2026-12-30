@@ -232,8 +232,8 @@ class MediaTypeFormat:
             self, text: str, fmt: "MediaTypeFormat", reason: Reason, index: int | None, /
         ) -> Exception:
             """The exception for a text to write as given that the format's read refuses, or for
-            a ``MediaType`` with a parameter under ``refuse_parameters``: ``'PARAMETER'``, with an
-            ``index`` of None, as of ``NO_SLASH``."""
+            a ``MediaType`` with a parameter under ``refuse_parameters``: ``'PARAMETER'``, at the
+            first parameter of its canonical text, where the read of that text refuses it."""
             ...
 
         def length(
@@ -447,7 +447,7 @@ class MediaTypeFormat:
         Raises:
             Exception: what the format's ``write_refusal`` answers: its ``length``, handed no
                 text, by default a ``MediaTypeConstraintError``; its ``syntax``, for
-                ``'PARAMETER'`` with an ``index`` of None, by default a
+                ``'PARAMETER'`` at the first parameter of the canonical text, by default a
                 ``MediaTypeSyntaxError``; or its ``constraint``, by default a
                 ``MediaTypeConstraintError``. ``syntax`` and ``constraint`` are handed the
                 canonical text, made only then.
@@ -587,8 +587,11 @@ class MediaTypeFormat:
         if count > self._most:
             return LengthFault("MAX_LENGTH", self._most)
         if self._refuse and media_type._parameters:
-            # The contract's write of a value names no index: the caller gave no text to point into.
-            return SyntaxFault("PARAMETER", None)
+            # Where the read of the canonical text refuses it: after the type, ``/``, the subtype
+            # and ``;``, which no whitespace follows.
+            return SyntaxFault(
+                "PARAMETER", str.__len__(media_type._type) + 2 + str.__len__(media_type._subtype)
+            )
         if self._types is not None and media_type._type not in self._types:
             return "TYPES"
         if self._suffixes is not None and not _suffixed(media_type._subtype, self._suffixes):
