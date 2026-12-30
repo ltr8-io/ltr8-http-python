@@ -21,6 +21,7 @@ from ltr8.http import (
     MediaType,
     MediaTypeConstraintError,
     MediaTypeFormat,
+    MediaTypeParserError,
     MediaTypeSyntaxError,
     Reason,
 )
@@ -135,7 +136,7 @@ def test_a_quiet_read_and_the_check_call_no_refusal_and_make_no_exception() -> N
         "\U000000e9/b",
         "a/b;" + ";".join(f"n{n}=1" for n in range(200)) + ";n0=2",
     ]
-    for options in ({}, {"max_length": 8}, {"types": ["x"]}, {"allow_parameters": False}):
+    for options in ({}, {"max_length": 8}, {"types": ["x"]}, {"refuse_parameters": True}):
         fmt = MediaTypeFormat(read_refusal=reader, write_refusal=writer, **options)
         for text in texts:
             with _no_exception_raised():
@@ -254,6 +255,55 @@ def test_a_write_refusal_is_handed_text_and_never_the_media_type() -> None:
     assert writer.calls == 13
 
 
+def test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index() -> None:
+    reader, writer = Refusal(), Refusal()
+    fmt = MediaTypeFormat(
+        refuse_parameters=True, types=["x"], read_refusal=reader, write_refusal=writer
+    )
+    text = "\U0001f600 a/b; c=d"
+    for read in _reads(fmt):
+        handed = _caught(lambda read=read: read(text, 2))  # type: ignore[misc]
+        assert handed[1] is text
+        assert handed[2:] == (2, 10, fmt, "PARAMETER", 7)
+    assert reader.calls == 3
+    # A media type is handed as its canonical text, the index into it, before the option on the
+    # type is judged.
+    media_type = STANDARD.read('Text/Plain; A="b c"')
+    assert _caught(lambda: fmt.write(media_type)) == (
+        "syntax",
+        'text/plain;a="b c"',
+        fmt,
+        "PARAMETER",
+        11,
+    )
+    assert _caught(lambda: fmt.write_str("a/b; c=d")) == ("syntax", "a/b; c=d", fmt, "PARAMETER", 5)
+    field = "Content-Type: a/b; c=d"
+    assert _caught(lambda: fmt.write_value(field, 14, 22, 15, 17)) == (
+        "syntax",
+        "a/b; c=d",
+        fmt,
+        "PARAMETER",
+        5,
+    )
+    assert writer.calls == 3
+    # The library's own: of a range, the index from the larger text's start.
+    own = MediaTypeFormat(refuse_parameters=True)
+    writes: list[tuple[Callable[[], str], int]] = [
+        (lambda: own.write(media_type), 11),
+        (lambda: own.write_str("a/b; c=d"), 5),
+        (lambda: own.write_value(field, 14, 22, 15, 17), 19),
+    ]
+    for write, index in writes:
+        with pytest.raises(MediaTypeSyntaxError) as refused:
+            write()
+        assert (refused.value.reason, refused.value.index) == ("PARAMETER", index)
+    assert not own.is_writable(media_type)
+    assert not own.is_writable_str("a/b; c=d")
+    assert not own.is_writable_value(field, 14, 22, 15, 17)
+    assert own.write(STANDARD.read("a/b")) == "a/b"
+    assert own.write_value("x a/b; ", 2, 7, 3, 5) == "a/b; "
+
+
 def test_parts_that_no_read_hands_are_a_value_error_after_the_length() -> None:
     for parts in ((2, 3), (1, 2), (1, 4), (-1, 3), (3, 3)):
         with pytest.raises(ValueError, match=r"^slash and subtype_end are not where") as raised:
@@ -285,6 +335,8 @@ _REFUSED_RANGES = (
     ("text/plain ", "TRAILING_WHITESPACE", 10),
     ('text/plain;a=b"', "SEPARATOR", 14),
     ("text/plain;a b", "PARAMETER_NAME", 12),
+    # Read and written under refuse_parameters, as the reason is that option's.
+    ("text/plain ; a b", "PARAMETER", 13),
     ('text/plain;a="b', "UNCLOSED_QUOTE", 13),
     ('text/plain;a="\\\x01"', "QUOTED_PAIR", 14),
     ('text/plain;a="\x01"', "QUOTED_CHARACTER", 14),
@@ -311,27 +363,31 @@ def test_a_write_by_parts_of_a_range_refuses_at_the_index_the_read_of_the_range_
     reasons = {reason for _, reason, _ in _REFUSED_RANGES}
     assert reasons == set(get_args(Reason))
     for given, reason, at in _REFUSED_RANGES:
+        refuse = reason == "PARAMETER"
+        fmt = MediaTypeFormat(refuse_parameters=refuse)
         # Text on both sides, a character beyond U+FFFF before, that a read past either end takes.
         text = "x\U0001f600" + given + "@;a"
         pos, endpos = 2, 2 + len(given)
         slash, subtype_end = _found_parts(text, pos, endpos)
         with pytest.raises(MediaTypeSyntaxError) as read:
-            STANDARD.read(text, pos, endpos)
+            fmt.read(text, pos, endpos)
         with pytest.raises(MediaTypeSyntaxError) as written:
-            STANDARD.write_value(text, pos, endpos, slash, subtype_end)
+            fmt.write_value(text, pos, endpos, slash, subtype_end)
         expected = None if at is None else pos + at
         assert (read.value.reason, read.value.index) == (reason, expected), given
         assert (written.value.reason, written.value.index) == (reason, expected), given
         # The message names the same index, counted in the caller's own text.
         assert str(written.value) == str(read.value), given
-        assert not STANDARD.is_writable_value(text, pos, endpos, slash, subtype_end)
+        assert not fmt.is_writable_value(text, pos, endpos, slash, subtype_end)
         # The library's refusal given by its name is the library's refusal.
-        named = MediaTypeFormat(write_refusal=MediaTypeFormat.DEFAULT_WRITE_REFUSAL)
+        named = MediaTypeFormat(
+            refuse_parameters=refuse, write_refusal=MediaTypeFormat.DEFAULT_WRITE_REFUSAL
+        )
         with pytest.raises(MediaTypeSyntaxError) as by_name:
             named.write_value(text, pos, endpos, slash, subtype_end)
         assert by_name.value.index == expected
         # A caller's refusal is handed the range's text, its index from that text's start.
-        mine = MediaTypeFormat(write_refusal=Refusal())
+        mine = MediaTypeFormat(refuse_parameters=refuse, write_refusal=Refusal())
         with pytest.raises(Caught) as caught:
             mine.write_value(text, pos, endpos, slash, subtype_end)
         assert caught.value.handed == ("syntax", given, mine, reason, at), given
@@ -435,7 +491,7 @@ def _formats(seed: int) -> Iterator[MediaTypeFormat]:
             yield MediaTypeFormat(
                 max_length=random_.choice([None, 3, 8, 20, 8192]),
                 min_length=random_.choice([None, 0, 3, 6, 12]),
-                allow_parameters=random_.choice([None, True, False]),
+                refuse_parameters=random_.choice([None, False, True]),
                 types=random_.choice([None, ["a"], ["text", "b"]]),
                 suffixes=random_.choice([None, ["json"], ["a", "b"]]),
             )
@@ -476,7 +532,7 @@ def test_what_a_format_reads_it_writes_and_reads_back_but_for_the_least_length()
 
 
 def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None:
-    checked = 0
+    checked = syntax = 0
     formats = _formats(23)
     wide = MediaTypeFormat(max_length=8192)
     for text in _texts(24, 30_000):
@@ -486,15 +542,17 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None
         fmt = next(formats)
         writable = fmt.is_writable(media_type)
         if not writable:
-            # Refused as a read of the canonical text is refused, for the same constraint.
-            with pytest.raises(MediaTypeConstraintError) as write:
+            # Refused as a read of the canonical text is refused: of the same kind, for the same
+            # constraint and bound, or the same reason at the same index.
+            with pytest.raises(MediaTypeParserError) as write:
                 fmt.write(media_type)
-            with pytest.raises(MediaTypeConstraintError) as read:
+            with pytest.raises(MediaTypeParserError) as read:
                 fmt.read(str(media_type))
-            assert (read.value.constraint, read.value.bound) == (
-                write.value.constraint,
-                write.value.bound,
-            )
+            assert type(read.value) is type(write.value)
+            assert vars(read.value).keys() - {"count"} == vars(write.value).keys() - {"count"}
+            for name in vars(read.value).keys() - {"count"}:
+                assert getattr(read.value, name) == getattr(write.value, name)
+            syntax += isinstance(write.value, MediaTypeSyntaxError)
             continue
         written = fmt.write(media_type)
         checked += 1
@@ -502,6 +560,7 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None
         assert fmt.read(written) == media_type
         assert fmt.read_str(written) == fmt.write_str(written) == written
     assert checked > 500
+    assert syntax > 100
 
 
 def test_a_value_function_is_called_once_after_the_text_is_judged_and_never_answers_none() -> None:

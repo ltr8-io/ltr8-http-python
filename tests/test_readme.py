@@ -58,7 +58,7 @@ def test_the_examples_answer_as_written() -> None:
         # A comment after anything but an expression would not be checked.
         assert transformer.count == len(re.findall(_STATED.pattern, source, re.MULTILINE))
         stated += transformer.count
-    assert stated == 33
+    assert stated == 36
 
 
 def test_names_every_public_name() -> None:
@@ -69,13 +69,13 @@ def test_names_every_public_name() -> None:
 def test_states_the_limits_and_the_conformance_counts() -> None:
     assert "| A media type | 1,024 | 8,192 |" in PROSE
     assert "| An `Accept` field, or a media range read alone | 1,024 | 8,192 |" in PROSE
-    assert "18,425 cases of 38 files" in PROSE
+    assert "18,459 cases of 38 files" in PROSE
     assert "written to version 3 of the case format" in PROSE
     assert "skips the 471 cases of octets" in PROSE
-    assert "It runs the other 17,954" in PROSE
+    assert "It runs the other 17,988" in PROSE
     assert "it runs the 385 cases of one" in PROSE
     assert "it runs the 164 cases of that" in PROSE
-    assert "the 380 cases of `write_options`, the 421 of `write_reasons` and the 187 of" in PROSE
+    assert "the 380 cases of `write_options`, the 421 of `write_reasons` and the 188 of" in PROSE
     # The figures are those the library holds.
     assert MediaTypeFormat(max_length=8192).max_length == 8192
     with pytest.raises(ValueError, match="above 8192"):

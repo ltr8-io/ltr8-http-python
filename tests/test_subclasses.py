@@ -131,7 +131,7 @@ _FORMATS: list[tuple[MediaTypeFormat, list[str]]] = [
         ],
     ),
     (
-        MediaTypeFormat(allow_parameters=False, suffixes=["json"]),
+        MediaTypeFormat(refuse_parameters=True, suffixes=["json"]),
         ["a/b+json", "a/b+json;c=d", "a/b+xml", 'a/b;c="\\\u00e9"', "\u00e9/b"],
     ),
     (MediaTypeFormat.STANDARD, ["text/plain", "a/b;c=\U0001f600", "a/b\t"]),
@@ -489,10 +489,10 @@ def test_an_option_that_says_it_is_of_another_type_is_judged_by_its_own() -> Non
         fmt = MediaTypeFormat(**held)
         assert type(getattr(fmt, name)) is int
         assert getattr(fmt, name) == 5
-    false = _claiming(bool, __bool__=lambda self: False)
-    assert isinstance(false, bool)
-    with pytest.raises(TypeError, match=r"^allow_parameters must be a bool, not Claimingbool$"):
-        MediaTypeFormat(allow_parameters=false)
+    true = _claiming(bool, __bool__=lambda self: True)
+    assert isinstance(true, bool)
+    with pytest.raises(TypeError, match=r"^refuse_parameters must be a bool, not Claimingbool$"):
+        MediaTypeFormat(refuse_parameters=true)
     # An iterable that says it is a str is read as the iterable it is, and an object that says it is
     # a list, and is no iterable, is refused as none.
     names = _claiming(str, __iter__=lambda self: iter(["text"]))

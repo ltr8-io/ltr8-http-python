@@ -8,8 +8,9 @@ port; its patch is this port's own.
 ### Added
 
 - `MediaTypeFormat`, which reads a media type and writes one under one set of options, the
-  options of 1.0.0's parser by keyword: `max_length`, `min_length`, `allow_parameters`, `types` and
-  `suffixes`. `MediaTypeFormat.STANDARD` is the format of no option. A format is immutable,
+  options of 1.0.0's parser by keyword, `refuse_parameters` in place of `allow_parameters`:
+  `max_length`, `min_length`, `refuse_parameters`, `types` and `suffixes`.
+  `MediaTypeFormat.STANDARD` is the format of no option. A format is immutable,
   hashable, pickled, and shared between threads.
 - The reads `read`, `read_str`, which answers the text as given, and `read_value`, which
   hands a function of the caller's the text, the range, the `/` and the end of the subtype; each
@@ -27,6 +28,13 @@ port; its patch is this port's own.
   `DEFAULT_READ_REFUSAL` and `DEFAULT_WRITE_REFUSAL` are the library's, which raise the errors of
   1.0.0 with their messages. The two protocols are of the module `ltr8.http`, as every public class
   is, so that a signature, a `repr` and a pickle name `ltr8.http.MediaTypeFormat.ReadRefusal`.
+- The reason `PARAMETER`, of `refuse_parameters`: under it a media type with a parameter is refused
+  as its syntax, a `MediaTypeSyntaxError`, at the parameter's first character, after a `;` and the
+  spaces and tabs that follow it, before any fault of the parameter's own. An empty parameter is
+  none, so `text/plain;` and `text/plain; ;` are read. A fault in the type or the subtype, and a
+  length, are refused first. A write of a media type with a parameter under it is refused for the
+  same reason, after the length and before `types` and `suffixes`, at the first parameter of the
+  canonical text. A caller that matches every reason keeps a default arm.
 - `MediaTypeConstraintError.count`: a length refusal holds the count beside the bound, the code
   points of the text or range read, or of the text a write would have written. It is `None` on
   every other constraint, and the message is as it was. It is the fourth of `args`, the break
@@ -55,11 +63,27 @@ port; its patch is this port's own.
 - Breaking: `MediaType.parse`, `MediaType.try_parse` and `MediaType.is_valid` are gone. Read with
   `MediaTypeFormat.STANDARD.read`, `try_read` and `is_valid`, which answer
   every text as they did.
-- Breaking: `MediaTypeParser` is gone, and `MediaTypeFormat` takes its options. Its `parse` and
-  `try_parse` are `read` and `try_read`.
+- Breaking: `MediaTypeParser` is gone, and `MediaTypeFormat` takes its options, but
+  `allow_parameters`. Its `parse` and `try_parse` are `read` and `try_read`.
+- Breaking: the option `allow_parameters`, `True` where unset, is gone, with no alias, and so is its
+  property. In its place is `refuse_parameters`, `False` where unset, with a property of the same
+  name, and a format made without it reads every text as one made of no option did. A caller that
+  gave `allow_parameters=False` gives `refuse_parameters=True`, and one that gave
+  `allow_parameters=True` gives nothing. `MediaTypeFormat(allow_parameters=...)` is a `TypeError`.
+- Breaking: the constraint `ALLOW_PARAMETERS` is gone from `Constraint`, with its message. A media
+  type with a parameter under `refuse_parameters` is refused as syntax: a `MediaTypeSyntaxError`
+  whose `reason` is `PARAMETER` and whose `index` is where the parameter begins, and not a
+  `MediaTypeConstraintError`. A caller that caught the constraint error and matched
+  `ALLOW_PARAMETERS` catches `MediaTypeSyntaxError` and matches `PARAMETER`, or catches
+  `MediaTypeParserError`, the base of both. A caller's `read_refusal` and `write_refusal` are handed
+  it through `syntax`, not `constraint`. A text that is no media type is refused for its own fault
+  where that comes first, as `text/*;a=b` for `MEDIA_RANGE`, and a parameter's own fault is not
+  reached: `text/html;a` is refused for `PARAMETER` at 10, where `allow_parameters=False` refused
+  it for `PARAMETER_NAME` at 11.
 - Breaking: `MediaTypeParser.violation` is gone, as the Java's is. A caller asks
-  `is_writable`, or writes the media type and reads the `constraint` of the refusal, or
-  gives a write refusal of its own, which is handed the constraint and the canonical text. A write
+  `is_writable`, or writes the media type and reads the `constraint` of the refusal, or its
+  `reason` under `refuse_parameters`, or gives a write refusal of its own, which is handed the
+  constraint or the reason and the canonical text. A write
   judges the length of the canonical text first, which `violation` did not.
 - Breaking: `types` and `suffixes` answer a `frozenset` of the names in lower case, and not a
   sorted `tuple`. A format's `repr` shows them as a `frozenset`, its names in order.

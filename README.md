@@ -70,16 +70,24 @@ STANDARD.is_valid("text/plain;")  # True
 
 A format takes options. They are all by keyword, and each is unset where it is `None`. Two formats
 made of the same options, once resolved, are equal, and equal formats answer every text alike. The
-properties answer the options as they are held: the lengths and `allow_parameters` at their values
-where they were unset, and the names of `types` and `suffixes` in lower case, a `frozenset`. A
-write is held to the options as a read is:
+properties answer the options as they are held: the lengths and `refuse_parameters` at their
+values where they were unset, and the names of `types` and `suffixes` in lower case, a `frozenset`.
+`refuse_parameters=True` admits only a media type of no parameter, and refuses one with a parameter
+as its syntax, for `PARAMETER` at the parameter's first character: an empty parameter, as of
+`text/plain;`, is none. A write is held to the options as a read is:
 
 ```python
 from ltr8.http import MediaTypeConstraintError
 
-json_only = MediaTypeFormat(types=["application"], suffixes=["json"], allow_parameters=False)
+json_only = MediaTypeFormat(types=["application"], suffixes=["json"], refuse_parameters=True)
 json_only.is_valid("application/vnd.api+json")  # True
+json_only.is_valid("application/json;")  # True
 json_only.is_valid("application/json;charset=utf-8")  # False
+try:
+    json_only.read("application/json; charset=utf-8")
+except MediaTypeSyntaxError as error:
+    error.reason  # 'PARAMETER'
+    error.index  # 18
 try:
     json_only.read("text/json")
 except MediaTypeConstraintError as error:
@@ -177,9 +185,9 @@ positional only, and each option is by keyword.
 | Task | Name |
 |---|---|
 | The value: immutable, hashable, made by a read and by nothing else | `MediaType`: `type`, `subtype`, `parameters`, `suffix`, `parameter(name)`, and `str()`, its canonical text |
-| A format, made from options | `MediaTypeFormat(*, max_length=None, min_length=None, allow_parameters=None, types=None, suffixes=None, read_refusal=None, write_refusal=None)` |
+| A format, made from options | `MediaTypeFormat(*, max_length=None, min_length=None, refuse_parameters=None, types=None, suffixes=None, read_refusal=None, write_refusal=None)` |
 | The format of no option | `MediaTypeFormat.STANDARD` |
-| What holds in a format | `fmt.max_length`, `fmt.min_length`, `fmt.allow_parameters`, `fmt.types`, `fmt.suffixes` |
+| What holds in a format | `fmt.max_length`, `fmt.min_length`, `fmt.refuse_parameters`, `fmt.types`, `fmt.suffixes` |
 | Read a media type, and raise a refusal | `fmt.read(text, /, pos=0, endpos=sys.maxsize)` |
 | Read the text as it is given, judged | `fmt.read_str(text, /, pos=0, endpos=sys.maxsize)`, a `str` |
 | Read a value of the caller's, from where the parts stand | `fmt.read_value(text, value, /, pos=0, endpos=sys.maxsize)`, `value(text, pos, endpos, slash, subtype_end)` |
@@ -190,8 +198,8 @@ positional only, and each option is by keyword.
 | A refusal of the caller's own | `MediaTypeFormat.ReadRefusal`, `MediaTypeFormat.WriteRefusal`, the methods each needs |
 | The library's refusals | `MediaTypeFormat.DEFAULT_READ_REFUSAL`, `DEFAULT_WRITE_REFUSAL` |
 | Whether a text is RFC 6838's `restricted-name`, as a type, a subtype or a suffix is | `is_media_type_name(text, /)` |
-| The text is no media type | `MediaTypeSyntaxError`: `reason`, a `Reason`, and `index` |
-| The length of the text, or the media type, breaks an option | `MediaTypeConstraintError`: `constraint`, a `Constraint`; `bound`, the figure a length was held to, and `count`, the code points held to it, each `None` but for a length |
+| The text is no media type, or has a parameter under `refuse_parameters` | `MediaTypeSyntaxError`: `reason`, a `Reason`, and `index` |
+| The length of the text, or the media type, breaks an option on it | `MediaTypeConstraintError`: `constraint`, a `Constraint`; `bound`, the figure a length was held to, and `count`, the code points held to it, each `None` but for a length |
 | Either of them | `MediaTypeParserError`, a `ValueError`, of the name 1.0.0 gave it |
 | The types of the strings they carry, for a caller to annotate | `Reason`, `Constraint`. A minor version may add a reason or a constraint; a caller that matches every one keeps a default arm |
 | The value of an `Accept` field, made by a read and by nothing else | `Accept`: `ranges`, a `tuple` of `MediaRange` in the field's order, `weight(media_type)`, and `str()`, its canonical text |
@@ -220,8 +228,10 @@ exception to raise; a format refuses one that lacks a method with a `TypeError` 
 `str` the read was given and its range, held to the text. `WriteRefusal.syntax(text, fmt, reason,
 index)` and `WriteRefusal.constraint(text, fmt, constraint, slash, subtype_end)` are handed text and
 never a `MediaType`: the caller's `str` of `write_str`, the range of `write_value`, or the canonical
-text of a `MediaType` that an option refuses, made only for the refusal; each index counts from the
-start of the text handed. `WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
+text of a `MediaType` that `refuse_parameters` or an option on the value refuses, made only for the
+refusal; each index counts from the start of the text handed, and of a `MediaType` refused for
+`PARAMETER` it is where the first parameter of the canonical text begins.
+`WriteRefusal.length(fmt, constraint, count, bound)` is handed no text.
 The library's own refusal of a range of `write_value` is that of the read of the range: the reason,
 and the index counted from the start of the caller's whole text.
 
@@ -244,23 +254,24 @@ among them, is an `Accept` of no range, and every media type's weight in it is 0
 |---|---|
 | `MediaType.parse(text, ...)` | `MediaTypeFormat.STANDARD.read(text, ...)` |
 | `MediaType.try_parse`, `MediaType.is_valid` | `fmt.try_read`, `fmt.is_valid` |
-| `MediaTypeParser(...)` | `MediaTypeFormat(...)`, of the same options |
+| `MediaTypeParser(...)` | `MediaTypeFormat(...)`, of the same options but `allow_parameters` |
+| `allow_parameters=False`, refused for the constraint `ALLOW_PARAMETERS` | `refuse_parameters=True`, refused as syntax, a `MediaTypeSyntaxError` whose `reason` is `PARAMETER` |
 | `parser.parse`, `try_parse`, `is_valid` | `fmt.read`, `try_read`, `is_valid` |
 | `parser.types`, `parser.suffixes`, a sorted `tuple` | `fmt.types`, `fmt.suffixes`, a `frozenset` |
-| `parser.violation(media_type)` | `fmt.is_writable(media_type)`, and the `constraint` of the refused `write`, which judges the length of the canonical text first |
+| `parser.violation(media_type)` | `fmt.is_writable(media_type)`, and the `constraint` of the refused `write`, which judges the length of the canonical text first, or its `reason`, `PARAMETER`, under `refuse_parameters` |
 | `str(media_type)` | `str(media_type)`, or `fmt.write(media_type)`, held to the format's options |
 | `message, constraint, bound = error.args`, of a `MediaTypeConstraintError` | `message, constraint, bound, count = error.args`, or `error.constraint`, `error.bound` and `error.count`: `args` holds four items, the count last |
 
 ## Conformance
 
-The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 18,425
+The tests read the project's conformance suite at the hub commit that `SUITE_PIN` names: 18,459
 cases of 38 files, of the media type, the field grammar and `Accept`, written to version 3 of the
 case format. The port reads a `str` and no `bytes`, so it lacks the capability `octets` and skips
-the 471 cases of octets. It runs the other 17,954: it holds a lone surrogate, so it runs the 385
+the 471 cases of octets. It runs the other 17,988: it holds a lone surrogate, so it runs the 385
 cases of one; its writer of a parameter's value refuses for `QUOTED_CHARACTER`, so it runs the 164
 cases of that; and its writes take their options, refuse with the reason or the constraint as data
 and carry a length's count, so it runs the 380 cases of `write_options`, the 421 of
-`write_reasons` and the 187 of `count`. Each case is asked of the format made of its options, of
+`write_reasons` and the 188 of `count`. Each case is asked of the format made of its options, of
 `STANDARD` where it sets none, and of one made with the reader's own refusals: of each read, of the
 read that answers `None` and the one that answers whether, of the read of a value, of a range of a
 larger text, of each write and its check, of the text as given, of the value read and of its
@@ -408,9 +419,14 @@ A refusal holds nothing of the text.
   A caller who wants the media type that an option refused reads the text with a format that has
   no option on the media type, and asks `fmt.is_writable(media_type)`, or gives a
   refusal of its own, which is handed the text and where its parts stand.
-- **The options on the media type are judged after the text is read**, in the order
-  `allow_parameters`, `types`, `suffixes`, and a text that is no media type is refused for that
-  first. A list is a set: a name twice admits what it would once. `suffixes=["json"]` admits the
+- **A parameter under `refuse_parameters` is the text's syntax**, refused for `PARAMETER` at its
+  first character, after a `;` and the spaces and tabs that follow it, before any fault of its own
+  and in the order the other reasons are met: `text/html;a` is refused for `PARAMETER` at 10, and
+  not for `PARAMETER_NAME` at 11. It names no constraint. A write of a media type with a parameter
+  under it is refused for the same reason, after its length and before `types` and `suffixes`.
+- **The options on the media type are judged after the text is read**, in the order `types`,
+  `suffixes`, and a text that is no media type is refused for that first. A list is a set: a name
+  twice admits what it would once. `suffixes=["json"]` admits the
   subtype `json` and any that ends in `+json`.
 - **A `str` subclass is read as the `str` it is.** Its own methods are not run, and the value holds
   plain strings.

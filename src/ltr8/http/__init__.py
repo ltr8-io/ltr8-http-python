@@ -16,7 +16,7 @@ begins ``try_``, which answers None in place of a refusal, and one that answers 
 
 A text of more than 1,024 code points is refused before it is read, unless a format is made with a
 larger ``max_length``, to 8,192 at most. A format takes the other options too: ``min_length``,
-``allow_parameters``, ``types`` and ``suffixes``.
+``refuse_parameters``, ``types`` and ``suffixes``.
 
 An ``AcceptFormat`` reads the value of an ``Accept`` field, RFC 9110 section 12.5.1, to an
 ``Accept``, its ``MediaRange`` values in order, each with its weight; ``Accept.weight`` gives the
