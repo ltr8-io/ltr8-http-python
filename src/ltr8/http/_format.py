@@ -120,11 +120,11 @@ class MediaTypeFormat:
     a part of a larger one: below 0 is 0, past the end is the end, and nothing outside the range is
     copied. An index counts code points from the start of the text given. The length of the range,
     in code points, a lone surrogate one, is judged first, the least before the most and before
-    any character is read; then the grammar, in the order the contract gives its reasons; then the
-    options on the media type, in the order ``allow_parameters``, ``types``, ``suffixes``. A
-    refused read raises what the format's ``read_refusal`` answers. A read whose name begins
-    ``try_`` answers None in place of refusing, and ``is_valid`` a ``bool``; neither calls a
-    refusal or makes an exception.
+    any character is read; then the grammar, in the order the contract gives its reasons, under
+    ``refuse_parameters`` with no parameter in it; then the options on the media type, in the order
+    ``types``, ``suffixes``. A refused read raises what the format's ``read_refusal`` answers. A
+    read whose name begins ``try_`` answers None in place of refusing, and ``is_valid`` a
+    ``bool``; neither calls a refusal or makes an exception.
 
     A write answers the text that a read of this format reads back to an equal value: of a
     ``MediaType`` its canonical text, ``str(media_type)``, and of a text or of the parts a value
@@ -139,8 +139,10 @@ class MediaTypeFormat:
     Args:
         max_length: The most code points of a text, 1 to 8,192: 1,024 where it is not given.
         min_length: The fewest, 0 to the ``max_length`` in force: 0 where it is not given.
-        allow_parameters: False to admit only a media type of no parameter; True, or None, to
-            admit parameters, as the standard does.
+        refuse_parameters: True to admit only a media type of no parameter, and to refuse one
+            with a parameter as its syntax, for ``'PARAMETER'`` at the parameter's first
+            character; an empty parameter, as of ``text/plain;``, is none. False, or None, admits
+            parameters, as the standard does.
         types: The type names to admit, each a ``restricted-name``, compared without ASCII case:
             any iterable of ``str`` but a ``str``, or None to admit every type.
         suffixes: The structured syntax suffixes to admit, each a ``restricted-name`` without a
@@ -211,8 +213,8 @@ class MediaTypeFormat:
             /,
         ) -> Exception:
             """The exception for a media type the options on the value refuse: the first of
-            ``'ALLOW_PARAMETERS'``, ``'TYPES'`` and ``'SUFFIXES'`` it breaks, and where its ``/``
-            stands and its subtype ends, each an index into ``text``."""
+            ``'TYPES'`` and ``'SUFFIXES'`` it breaks, and where its ``/`` stands and its subtype
+            ends, each an index into ``text``."""
             ...
 
     class WriteRefusal(Protocol):
@@ -221,16 +223,17 @@ class MediaTypeFormat:
         answers the exception, and the format raises it, called by position and only where a
         write refuses. It is handed text and never a ``MediaType``: the caller's own ``str`` of
         ``write_str``, the range of ``write_value``, the caller's ``str`` where the range is all of
-        it, or the canonical text of a ``MediaType`` that an option refuses, made only for the
-        refusal. Every index is counted from the start of the text handed. ``length`` is handed no
-        text, only the count and the bound.
+        it, or the canonical text of a ``MediaType`` that ``refuse_parameters`` or an option on the
+        value refuses, made only for the refusal. Every index is counted from the start of the
+        text handed. ``length`` is handed no text, only the count and the bound.
         """
 
         def syntax(
             self, text: str, fmt: "MediaTypeFormat", reason: Reason, index: int | None, /
         ) -> Exception:
-            """The exception for a text to write as given that the format's read refuses. A write
-            of a ``MediaType`` never reaches it."""
+            """The exception for a text to write as given that the format's read refuses, or for
+            a ``MediaType`` with a parameter under ``refuse_parameters``: ``'PARAMETER'``, with an
+            ``index`` of None, as of ``NO_SLASH``."""
             ...
 
         def length(
@@ -263,10 +266,10 @@ class MediaTypeFormat:
     ``MediaTypeConstraintError``, holding nothing of the value."""
 
     __slots__ = (
-        "_allow",
         "_least",
         "_most",
         "_read_refusal",
+        "_refuse",
         "_suffixes",
         "_types",
         "_write_refusal",
@@ -274,7 +277,7 @@ class MediaTypeFormat:
 
     _most: int
     _least: int
-    _allow: bool
+    _refuse: bool
     _types: frozenset[str] | None
     _suffixes: frozenset[str] | None
     _read_refusal: ReadRefusal
@@ -289,7 +292,7 @@ class MediaTypeFormat:
         *,
         max_length: int | None = None,
         min_length: int | None = None,
-        allow_parameters: bool | None = None,
+        refuse_parameters: bool | None = None,
         types: Iterable[str] | None = None,
         suffixes: Iterable[str] | None = None,
         read_refusal: ReadRefusal | None = None,
@@ -297,9 +300,9 @@ class MediaTypeFormat:
     ) -> None:
         least, most = lengths(max_length, min_length)
         # ``bool`` has no subclass, and its own type is asked: ``isinstance`` asks ``__class__``.
-        if allow_parameters is not None and type(allow_parameters) is not bool:
+        if refuse_parameters is not None and type(refuse_parameters) is not bool:
             raise TypeError(
-                f"allow_parameters must be a bool, not {type(allow_parameters).__name__}"
+                f"refuse_parameters must be a bool, not {type(refuse_parameters).__name__}"
             )
         held_types = _names("types", types)
         held_suffixes = _names("suffixes", suffixes)
@@ -310,8 +313,8 @@ class MediaTypeFormat:
         setting = object.__setattr__
         setting(self, "_most", most)
         setting(self, "_least", least)
-        # ``bool`` has no subclass, so ``is False`` is the one test of it.
-        setting(self, "_allow", allow_parameters is not False)
+        # ``bool`` has no subclass, so ``is True`` is the one test of it.
+        setting(self, "_refuse", refuse_parameters is True)
         setting(self, "_types", held_types)
         setting(self, "_suffixes", held_suffixes)
         setting(self, "_read_refusal", reading)
@@ -328,9 +331,9 @@ class MediaTypeFormat:
         return self._least
 
     @property
-    def allow_parameters(self) -> bool:
-        """False where only a media type of no parameter is admitted, and True otherwise."""
-        return self._allow
+    def refuse_parameters(self) -> bool:
+        """True where only a media type of no parameter is admitted, and False otherwise."""
+        return self._refuse
 
     @property
     def types(self) -> frozenset[str] | None:
@@ -438,12 +441,16 @@ class MediaTypeFormat:
         reads back to an equal media type: the names in lower case, the parameters in ascending
         order of their names, each value a token where it is a non-empty run of token characters
         and quoted otherwise, with no whitespace. It is judged as a read of it would be, its length
-        first, counted and not made, and then the options.
+        first, counted and not made, then a parameter under ``refuse_parameters``, and then the
+        options on the value.
 
         Raises:
-            Exception: what the format's ``write_refusal`` answers, by default a
-                ``MediaTypeConstraintError``: its ``length``, handed no text, or its
-                ``constraint``, handed the canonical text, made only then.
+            Exception: what the format's ``write_refusal`` answers: its ``length``, handed no
+                text, by default a ``MediaTypeConstraintError``; its ``syntax``, for
+                ``'PARAMETER'`` with an ``index`` of None, by default a
+                ``MediaTypeSyntaxError``; or its ``constraint``, by default a
+                ``MediaTypeConstraintError``. ``syntax`` and ``constraint`` are handed the
+                canonical text, made only then.
             TypeError: if ``media_type`` is no ``MediaType``.
         """
         broken = self._unwritable(media_type)
@@ -452,6 +459,8 @@ class MediaTypeFormat:
         if isinstance(broken, LengthFault):
             count = _canonical_length(media_type)
             raise self._write_refusal.length(self, broken.constraint, count, broken.bound)
+        if isinstance(broken, SyntaxFault):
+            raise self._write_refusal.syntax(str(media_type), self, broken.reason, broken.at)
         slash = str.__len__(media_type._type)
         raise self._write_refusal.constraint(
             str(media_type), self, broken, slash, slash + 1 + str.__len__(media_type._subtype)
@@ -534,10 +543,10 @@ class MediaTypeFormat:
         long = length_fault(text, start, end, self._least, self._most)
         if long is not None:
             return long
-        found = parts_of(text, start, end)
+        found = parts_of(text, start, end, self._refuse)
         if isinstance(found, SyntaxFault):
             return found
-        broken = self._broken(bool(found.parameters), text, start, found.slash, found.subtype_end)
+        broken = self._broken(text, start, found.slash, found.subtype_end)
         return found if broken is None else broken
 
     def _parts(
@@ -555,16 +564,12 @@ class MediaTypeFormat:
             return None
         return self._judged(text, start, end)
 
-    def _broken(
-        self, parameters: bool, text: str, start: int, slash: int, sub_end: int
-    ) -> Constraint | None:
+    def _broken(self, text: str, start: int, slash: int, sub_end: int) -> Constraint | None:
         """
         The first option on the value that the media type of ``text`` breaks, whose type is
         ``[start, slash)`` and whose subtype ends at ``sub_end``, or None. A name is folded only
         where an option asks for it.
         """
-        if not self._allow and parameters:
-            return "ALLOW_PARAMETERS"
         if self._types is not None and lower(text, start, slash) not in self._types:
             return "TYPES"
         if self._suffixes is not None and not _suffixed(
@@ -573,7 +578,7 @@ class MediaTypeFormat:
             return "SUFFIXES"
         return None
 
-    def _unwritable(self, media_type: MediaType) -> LengthFault | Constraint | None:
+    def _unwritable(self, media_type: MediaType) -> LengthFault | SyntaxFault | Constraint | None:
         if type(media_type) is not MediaType:
             raise TypeError(f"a MediaType is wanted, not a {type(media_type).__name__}")
         count = _canonical_length(media_type)
@@ -581,8 +586,9 @@ class MediaTypeFormat:
             return LengthFault("MIN_LENGTH", self._least)
         if count > self._most:
             return LengthFault("MAX_LENGTH", self._most)
-        if not self._allow and media_type._parameters:
-            return "ALLOW_PARAMETERS"
+        if self._refuse and media_type._parameters:
+            # The contract's write of a value names no index: the caller gave no text to point into.
+            return SyntaxFault("PARAMETER", None)
         if self._types is not None and media_type._type not in self._types:
             return "TYPES"
         if self._suffixes is not None and not _suffixed(media_type._subtype, self._suffixes):
@@ -632,8 +638,8 @@ class MediaTypeFormat:
             given["max_length"] = self._most
         if self._least != 0:
             given["min_length"] = self._least
-        if not self._allow:
-            given["allow_parameters"] = False
+        if self._refuse:
+            given["refuse_parameters"] = True
         if self._types is not None:
             given["types"] = self._types
         if self._suffixes is not None:
@@ -648,7 +654,7 @@ class MediaTypeFormat:
         return (
             self._most,
             self._least,
-            self._allow,
+            self._refuse,
             self._types,
             self._suffixes,
             self._read_refusal,

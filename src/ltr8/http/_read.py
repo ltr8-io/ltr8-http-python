@@ -38,7 +38,8 @@ _PAIRED = re.compile(r"[\t \x21-\x7e]")
 
 
 class SyntaxFault(NamedTuple):
-    """Why a text is no media type, and where: ``at`` is None for ``NO_SLASH`` alone."""
+    """Why a text is no media type, and where: ``at`` is None for ``NO_SLASH``, and for
+    ``PARAMETER`` of a write of a ``MediaType``, which judges no text."""
 
     reason: Reason
     at: int | None
@@ -92,8 +93,9 @@ def length_fault(text: str, start: int, end: int, least: int, most: int) -> Leng
     return None
 
 
-def parts_of(text: str, start: int, end: int) -> Parts | SyntaxFault:
-    """Where the parts of the media type that the range is stand, and its parameters."""
+def parts_of(text: str, start: int, end: int, refuse: bool = False) -> Parts | SyntaxFault:
+    """Where the parts of the media type that the range is stand, and its parameters. Under
+    ``refuse``, ``refuse_parameters``, a parameter is refused for ``PARAMETER``."""
     slash = str.find(text, "/", start, end)
     if slash < 0:
         return SyntaxFault("NO_SLASH", None)
@@ -109,7 +111,7 @@ def parts_of(text: str, start: int, end: int) -> Parts | SyntaxFault:
         fault = judge_name(text, sub, sub_end, "SUBTYPE_LENGTH", "SUBTYPE_CHARACTER")
     if fault is not None:
         return fault
-    parameters = read_parameters(text, sub_end, end)
+    parameters = read_parameters(text, sub_end, end, refuse=refuse)
     if isinstance(parameters, SyntaxFault):
         return parameters
     return Parts(slash, sub_end, parameters)
@@ -170,12 +172,14 @@ def judge_name(
 
 
 def read_parameters(  # noqa: PLR0911, PLR0912 -- a fault for each reason, where it is met
-    text: str, start: int, end: int, weight: list[int] | None = None
+    text: str, start: int, end: int, weight: list[int] | None = None, *, refuse: bool = False
 ) -> dict[str, str] | SyntaxFault:
     """
     Each parameter's name, in lower case, and its value, from ``start`` to ``end``. Where
     ``weight`` is given, a media range's, a parameter named ``q`` is no parameter: where its value
-    stands, as written, is put in ``weight``, and a second is refused as a name repeated.
+    stands, as written, is put in ``weight``, and a second is refused as a name repeated. Where
+    ``refuse`` is true, the first parameter is refused for ``PARAMETER`` at its first character,
+    and an empty one is none.
     """
     found: dict[str, str] = {}
     place = start
@@ -193,6 +197,9 @@ def read_parameters(  # noqa: PLR0911, PLR0912 -- a fault for each reason, where
         if _at(text, first) == ";":
             place = first
             continue
+        # Before any fault of the parameter's own: under the option the grammar holds no parameter.
+        if refuse:
+            return SyntaxFault("PARAMETER", first)
         stop = _run(TOKEN, text, first, end)
         if stop in (first, end) or _at(text, stop) != "=":
             return SyntaxFault("PARAMETER_NAME", stop)

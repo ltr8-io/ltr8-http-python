@@ -21,8 +21,10 @@ from ltr8.http import (
 from tests import STANDARD
 
 SECRET = "SECRETx"
+REFUSING = MediaTypeFormat(refuse_parameters=True)
 
-# A text of each reason, the secret in it, and the reason and index it is refused at.
+# A text of each reason, the secret in it, and the reason and index it is refused at, read by
+# ``STANDARD`` but for ``PARAMETER``, which ``REFUSING`` reads.
 SAMPLES: dict[str, tuple[str, int | None]] = {
     "NO_SLASH": (SECRET, None),
     "MEDIA_RANGE": (f"{SECRET}/*", 8),
@@ -32,6 +34,7 @@ SAMPLES: dict[str, tuple[str, int | None]] = {
     "SUBTYPE_CHARACTER": (f"{SECRET}/b@", 9),
     "TRAILING_WHITESPACE": (f"{SECRET}/b \t", 9),
     "SEPARATOR": (f"{SECRET}/b c", 10),
+    "PARAMETER": (f"{SECRET}/b; {SECRET}=1", 11),
     "PARAMETER_NAME": (f"{SECRET}/b;c", 11),
     "UNCLOSED_QUOTE": (f'{SECRET}/b;c="d', 12),
     "QUOTED_PAIR": (f'{SECRET}/b;c="\\\x01"', 13),
@@ -48,6 +51,7 @@ MESSAGES = {
     "SUBTYPE_CHARACTER": "the character at index 9 is not one that a subtype admits there",
     "TRAILING_WHITESPACE": "the text ends in whitespace, from index 9, after no ';'",
     "SEPARATOR": "the character at index 10 is neither ';' nor the end of the text",
+    "PARAMETER": "a parameter begins at index 11, and refuse_parameters refuses one",
     "PARAMETER_NAME": "the parameter is not a name and '=', and index 11 is where they end",
     "UNCLOSED_QUOTE": "the quoted value that opens at index 12 is never closed",
     "QUOTED_PAIR": "the '\\' at index 13 is not followed by a tab, a space or a visible character",
@@ -57,9 +61,13 @@ MESSAGES = {
 }
 
 
-def _refusal(text: str) -> MediaTypeSyntaxError:
+def _format(reason: str) -> MediaTypeFormat:
+    return REFUSING if reason == "PARAMETER" else STANDARD
+
+
+def _refusal(text: str, fmt: MediaTypeFormat = STANDARD) -> MediaTypeSyntaxError:
     try:
-        STANDARD.read(text)
+        fmt.read(text)
     except MediaTypeSyntaxError as error:
         return error
     raise AssertionError(f"{text!r} was read")
@@ -67,13 +75,15 @@ def _refusal(text: str) -> MediaTypeSyntaxError:
 
 def test_every_reason_has_a_sample_and_a_message() -> None:
     assert list(SAMPLES) == list(get_args(library.Reason)) == list(MESSAGES)
-    assert len(SAMPLES) == 14
+    assert len(SAMPLES) == 15
+    # The sample of PARAMETER is read without the option.
+    assert STANDARD.read(SAMPLES["PARAMETER"][0]).parameter(SECRET) == "1"
 
 
 @pytest.mark.parametrize("reason", SAMPLES)
 def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
     text, index = SAMPLES[reason]
-    error = _refusal(text)
+    error = _refusal(text, _format(reason))
     assert (error.reason, error.index) == (reason, index)
     assert (error.index is None) is (reason == "NO_SLASH")
     assert reason == "NO_SLASH" or type(error.index) is int
@@ -84,7 +94,7 @@ def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
     shifted = "\U0001f600\U000000e9" + text
     moved = None
     try:
-        STANDARD.read(shifted, 2)
+        _format(reason).read(shifted, 2)
     except MediaTypeSyntaxError as raised:
         moved = raised
     assert moved is not None
@@ -98,7 +108,8 @@ def test_the_reason_the_index_and_the_message_are_these(reason: str) -> None:
 
 @pytest.mark.parametrize("reason", SAMPLES)
 def test_no_attribute_holds_the_text_and_the_context_and_cause_are_empty(reason: str) -> None:
-    error = _refusal(SAMPLES[reason][0])
+    fmt = _format(reason)
+    error = _refusal(SAMPLES[reason][0], fmt)
     assert error.__context__ is None
     assert error.__cause__ is None
     assert error.args == (MESSAGES[reason], reason, SAMPLES[reason][1])
@@ -107,8 +118,8 @@ def test_no_attribute_holds_the_text_and_the_context_and_cause_are_empty(reason:
     assert SECRET not in "".join(traceback.format_exception_only(error))
     # The refusal answered by a format, and by the read that raises for a part, hold none either.
     for read in (
-        MediaTypeFormat().read,
-        lambda t: STANDARD.read(t, 0, len(t)),
+        MediaTypeFormat(refuse_parameters=fmt.refuse_parameters).read,
+        lambda t: fmt.read(t, 0, len(t)),
     ):
         with pytest.raises(MediaTypeSyntaxError) as raised:
             read(SAMPLES[reason][0])
@@ -128,14 +139,14 @@ def test_the_refusal_of_a_str_subclass_shows_nothing_of_its_own() -> None:
             return "LOUD"
 
     for reason, (text, _) in SAMPLES.items():
-        error = _refusal(Loud(text))
+        error = _refusal(Loud(text), _format(reason))
         assert str(error) == MESSAGES[reason]
         assert "LOUD" not in repr(error.args)
 
 
 @pytest.mark.parametrize("reason", SAMPLES)
 def test_pickles_and_copies_whole(reason: str) -> None:
-    error = _refusal(SAMPLES[reason][0])
+    error = _refusal(SAMPLES[reason][0], _format(reason))
     for other in (
         *(pickle.loads(pickle.dumps(error, protocol)) for protocol in range(5)),
         copy.copy(error),
@@ -160,11 +171,6 @@ CONSTRAINTS: dict[str, tuple[Any, str, str]] = {
         MediaTypeFormat(max_length=2),
         "a/b",
         "the text is of more code points than max_length 2",
-    ),
-    "ALLOW_PARAMETERS": (
-        MediaTypeFormat(allow_parameters=False),
-        f"a/b;{SECRET}=c",
-        "the media type has a parameter, and allow_parameters is False",
     ),
     "TYPES": (
         MediaTypeFormat(types=["text"]),
@@ -227,18 +233,20 @@ def _holds_secret(error: BaseException) -> bool:
 
 
 def test_no_path_of_a_refusal_holds_any_of_the_text() -> None:
-    reads: list[Callable[[str], object]] = [
-        STANDARD.read,
-        MediaTypeFormat().read,
-        MediaTypeFormat(max_length=8192, min_length=2).read,
-        lambda t: STANDARD.read(t, 0, len(t)),
-        lambda t: MediaTypeFormat().read("\U0001f600" + t, 1),
+    reads: list[Callable[[MediaTypeFormat, str], object]] = [
+        lambda f, t: f.read(t),
+        lambda f, t: MediaTypeFormat(refuse_parameters=f.refuse_parameters).read(t),
+        lambda f, t: MediaTypeFormat(
+            max_length=8192, min_length=2, refuse_parameters=f.refuse_parameters
+        ).read(t),
+        lambda f, t: f.read(t, 0, len(t)),
+        lambda f, t: f.read("\U0001f600" + t, 1),
     ]
     refused = 0
     for reason, (text, _) in SAMPLES.items():
         for read in reads:
             with pytest.raises(MediaTypeSyntaxError) as raised:
-                read(text)
+                read(_format(reason), text)
             assert raised.value.reason == reason
             assert not _holds_secret(raised.value)
             refused += 1
@@ -248,13 +256,20 @@ def test_no_path_of_a_refusal_holds_any_of_the_text() -> None:
         (MediaTypeFormat(min_length=40), SECRET + "/b"),
         (MediaTypeFormat(types=["text"]), SECRET + "/b"),
         (MediaTypeFormat(suffixes=["json"]), "a/" + SECRET),
-        (MediaTypeFormat(allow_parameters=False), f"a/b;{SECRET}=1"),
     ):
         with pytest.raises(MediaTypeConstraintError) as limited:
             fmt.read(text)
         assert not _holds_secret(limited.value)
         refused += 1
-    assert refused == 5 * 14 + 5
+    # A write of a media type with a parameter, which refuse_parameters refuses.
+    with pytest.raises(MediaTypeSyntaxError) as written:
+        REFUSING.write(STANDARD.read(f"{SECRET}/b;{SECRET}={SECRET}"))
+    assert (written.value.reason, written.value.index) == ("PARAMETER", None)
+    assert str(written.value) == "the media type has a parameter, and refuse_parameters refuses one"
+    assert written.value.args == (str(written.value), "PARAMETER", None)
+    assert not _holds_secret(written.value)
+    refused += 1
+    assert refused == 5 * 15 + 5
     # The type of a wrong argument is named, and nothing of the argument is.
     with pytest.raises(TypeError) as wrong:
         STANDARD.read(SECRET.encode())  # type: ignore[arg-type]
@@ -267,7 +282,7 @@ def test_the_error_types() -> None:
     assert MediaTypeParserError.__mro__[1] is ValueError
     # A refusal is the type itself and is not wrapped in another.
     for reason, (text, _) in SAMPLES.items():
-        assert type(_refusal(text)) is MediaTypeSyntaxError, reason
+        assert type(_refusal(text, _format(reason))) is MediaTypeSyntaxError, reason
 
 
 def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
@@ -275,7 +290,7 @@ def test_says_the_same_where_the_digits_of_an_int_are_limited() -> None:
     sys.set_int_max_str_digits(640)
     try:
         for reason, (text, _) in SAMPLES.items():
-            assert str(_refusal(text)) == MESSAGES[reason]
+            assert str(_refusal(text, _format(reason))) == MESSAGES[reason]
         with pytest.raises(MediaTypeConstraintError, match=r"max_length 2$"):
             MediaTypeFormat(max_length=2).read("a/bcd")
     finally:
@@ -287,10 +302,10 @@ def test_a_refusal_leaves_no_cycle_for_the_collector() -> None:
     gc.disable()
     try:
         for _ in range(200):
-            for text, _ in SAMPLES.values():
-                STANDARD.try_read(text)
+            for reason, (text, _) in SAMPLES.items():
+                _format(reason).try_read(text)
                 try:
-                    STANDARD.read(text)
+                    _format(reason).read(text)
                 except MediaTypeSyntaxError as error:
                     del error
             with contextlib.suppress(MediaTypeConstraintError):

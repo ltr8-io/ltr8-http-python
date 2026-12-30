@@ -172,10 +172,10 @@ Each is easy to break silently; the test that holds it is named, and was seen to
 broken, but for one: the length's order, the least first, cannot be seen to fail, since a
 `min_length` above the `max_length` makes no format, so that no text is refused for both.
 
-- **Every case of the suite is asked**: 18,425 at the pin, of version 3 of the case format, of
-  which 17,954 are run and 471, the cases of `octets` (the port lacks that capability), are
+- **Every case of the suite is asked**: 18,459 at the pin, of version 3 of the case format, of
+  which 17,988 are run and 471, the cases of `octets` (the port lacks that capability), are
   skipped: the 385 of a lone surrogate, the 164 of `QUOTED_CHARACTER`, the 380 of
-  `write_options`, the 421 of `write_reasons` and the 187 of `count` among those run. The suite's
+  `write_options`, the 421 of `write_reasons` and the 188 of `count` among those run. The suite's
   reader is `tests/hub/`, the same bytes in every Python port, copied from ltr8-datetime-python,
   and `tests/hub_adapter.py` is this port's adapter of it, the one file that names the library.
   The count of each file and each capability is asserted, and the capabilities, the README's
@@ -264,7 +264,8 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   passed, with a character beyond U+FFFF before it
   (`test_refusals.py::test_the_reason_the_index_and_the_message_are_these`,
   `test_ranges.py::test_an_index_counts_from_the_start_of_the_text_in_code_points`). `index` is
-  `None` for `NO_SLASH` alone and an `int` for every other reason.
+  `None` in two cases, `NO_SLASH` and `PARAMETER` of a write of a `MediaType`, and an `int` for
+  every other refusal.
 - **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
   character beyond `~`, the last printable of ASCII** (`test_host.py::
   test_no_pattern_of_the_library_has_a_group_a_look_or_a_possessive_run_or_leaves_ascii`),
@@ -351,9 +352,18 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
 - **Nothing keeps the text read or a refusal of it**, by a weak reference to a `str` subclass,
   with the collector off
   (`test_media_type.py::test_nothing_keeps_the_text_that_was_read_or_refused`).
-- **The options on the media type are judged after the text, in the order `allow_parameters`,
-  `types`, `suffixes`**, and a list is a set. A write of a media type judges the length of its
-  canonical text, counted and not made, and then the options on the value
+- **A parameter under `refuse_parameters` is the text's syntax**, `PARAMETER` at its first
+  character, after the `;` and the spaces and tabs that follow it, before any fault of its own; an
+  empty parameter is none, and a fault before the parameters and the length come first
+  (`test_options.py::test_refuse_parameters_refuses_a_parameter_as_syntax_at_its_first_character`,
+  `::test_refuse_parameters_admits_a_media_type_of_no_parameter`). A write of a media type with a
+  parameter under it is refused for `PARAMETER` through the write refusal's `syntax`, with an
+  `index` of `None`, as the contract's write of a value names none; a write of a text, whole or by
+  parts, keeps the read's index
+  (`test_format.py::test_refuse_parameters_refuses_as_syntax_and_a_value_written_names_no_index`).
+- **The options on the media type are judged after the text, in the order `types`, `suffixes`**,
+  and a list is a set. A write of a media type judges the length of its canonical text, counted and
+  not made, then a parameter under `refuse_parameters`, and then the options on the value
   (`test_options.py::test_the_options_are_judged_in_order_and_the_first_broken_is_named`,
   `::test_a_list_is_a_set`,
   `::test_a_write_judges_a_value_by_the_length_of_its_canonical_text_and_then_the_options`).
@@ -400,7 +410,7 @@ These are this port's own choices, in Python's idiom.
   answers a fault as a plain tuple, and only the raising read makes it the exception its refusal
   answers, raised outside any `except` block.
 - An option is unset where it is `None`, and a 0 is a number. A format holds its options resolved:
-  each length and `allow_parameters` at its value where unset, and each list folded, without a
+  each length and `refuse_parameters` at its value where unset, and each list folded, without a
   repeat, a `frozenset`. Equality, hash, `repr`, pickle and the properties follow that, `repr` and
   pickle with the names in order, so two formats made of the same options, once resolved, are
   equal (`test_options.py::
@@ -409,8 +419,9 @@ These are this port's own choices, in Python's idiom.
   `@final` binds a type checker alone and a subclass could change what a write and `==` read. A
   write reads the private fields.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
-  is its option's name in upper case. **`index` is `int | None`, and `None` for `NO_SLASH`
-  alone**: -1 would be an index in Python, where `text[-1]` is the last character.
+  is its option's name in upper case. **`index` is `int | None`, and `None` in two cases**, which
+  name no position: `NO_SLASH`, and `PARAMETER` of a write of a `MediaType`, which writes no text
+  the caller gave. -1 would be an index in Python, where `text[-1]` is the last character.
 - **A refusal by an option holds no media type** and no text: a media type holds the text's
   parameters, so it is as unsafe to log as the text. A caller reads the text with no
   option on the media type and asks `fmt.is_writable(media_type)`, or gives a refusal

@@ -17,7 +17,7 @@ READS = ["is_valid", "read", "read_str", "try_read", "try_read_str"]
 VALUE_READS = ["read_value", "try_read_value"]
 WRITES = ["is_writable", "is_writable_str", "write", "write_str"]
 VALUE_WRITES = ["is_writable_value", "write_value"]
-OPTIONS = ["allow_parameters", "max_length", "min_length", "suffixes", "types"]
+OPTIONS = ["max_length", "min_length", "refuse_parameters", "suffixes", "types"]
 CONSTANTS = ["DEFAULT_READ_REFUSAL", "DEFAULT_WRITE_REFUSAL", "STANDARD"]
 REFUSALS = ["constraint", "length", "syntax"]
 ACCEPT_READS = [
@@ -221,7 +221,7 @@ def test_the_reads_take_the_text_by_place_and_the_range_by_either() -> None:
     assert list(options) == [
         "max_length",
         "min_length",
-        "allow_parameters",
+        "refuse_parameters",
         "types",
         "suffixes",
         "read_refusal",
@@ -345,10 +345,10 @@ def test_every_type_hint_resolves() -> None:
     assert get_type_hints(MediaTypeFormat.write_value)["return"] is str
     assert get_type_hints(MediaTypeFormat.is_writable)["return"] is bool
     assert get_type_hints(MediaTypeFormat.__init__)["max_length"] == int | None
-    assert get_type_hints(MediaTypeFormat.__init__)["allow_parameters"] == bool | None
+    assert get_type_hints(MediaTypeFormat.__init__)["refuse_parameters"] == bool | None
     assert get_type_hints(_fget(MediaTypeFormat.types))["return"] == frozenset[str] | None
     assert get_type_hints(_fget(MediaTypeFormat.max_length))["return"] is int
-    assert get_type_hints(_fget(MediaTypeFormat.allow_parameters))["return"] is bool
+    assert get_type_hints(_fget(MediaTypeFormat.refuse_parameters))["return"] is bool
     for protocol in (MediaTypeFormat.ReadRefusal, MediaTypeFormat.WriteRefusal):
         for member in _public(protocol):
             hints = get_type_hints(getattr(protocol, member))
@@ -402,6 +402,7 @@ def test_names_the_values_a_caller_may_meet() -> None:
         "SUBTYPE_CHARACTER",
         "TRAILING_WHITESPACE",
         "SEPARATOR",
+        "PARAMETER",
         "PARAMETER_NAME",
         "UNCLOSED_QUOTE",
         "QUOTED_PAIR",
@@ -441,7 +442,6 @@ def test_names_the_values_a_caller_may_meet() -> None:
     assert get_args(library.Constraint) == (
         "MIN_LENGTH",
         "MAX_LENGTH",
-        "ALLOW_PARAMETERS",
         "TYPES",
         "SUFFIXES",
     )

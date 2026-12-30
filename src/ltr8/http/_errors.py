@@ -12,6 +12,7 @@ Reason: TypeAlias = Literal[
     "SUBTYPE_CHARACTER",
     "TRAILING_WHITESPACE",
     "SEPARATOR",
+    "PARAMETER",
     "PARAMETER_NAME",
     "UNCLOSED_QUOTE",
     "QUOTED_PAIR",
@@ -20,7 +21,7 @@ Reason: TypeAlias = Literal[
     "DUPLICATE_PARAMETER",
 ]
 # A minor version may add a constraint; a caller that matches every constraint keeps a default arm.
-Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH", "ALLOW_PARAMETERS", "TYPES", "SUFFIXES"]
+Constraint: TypeAlias = Literal["MIN_LENGTH", "MAX_LENGTH", "TYPES", "SUFFIXES"]
 
 
 class MediaTypeParserError(ValueError):
@@ -53,6 +54,10 @@ class MediaTypeSyntaxError(MediaTypeParserError):
             - ``'SUBTYPE_CHARACTER'``: as ``'TYPE_CHARACTER'``, in the subtype.
             - ``'TRAILING_WHITESPACE'``: the text ends in spaces or tabs after no ``;``.
             - ``'SEPARATOR'``: the character at ``index`` is neither ``;`` nor the end of the text.
+            - ``'PARAMETER'``: under ``refuse_parameters``, a parameter begins at ``index``, after
+              a ``;`` and the spaces and tabs that follow it. It is met before any fault of the
+              parameter's own; an empty parameter, as of ``a/b;``, is none. A write of a
+              ``MediaType`` with a parameter is refused for it with no ``index``.
             - ``'PARAMETER_NAME'``: a parameter is not a name of token characters and then ``=``.
             - ``'UNCLOSED_QUOTE'``: the quoted value that opens at ``index`` is never closed.
             - ``'QUOTED_PAIR'``: the ``\\`` at ``index`` is not followed by a tab, a space or a
@@ -64,8 +69,9 @@ class MediaTypeSyntaxError(MediaTypeParserError):
             - ``'DUPLICATE_PARAMETER'``: the parameter that begins at ``index`` is named, without
               ASCII case, as an earlier one is.
         index: Where, as an index of code points into the text passed, and not into the part that
-            ``pos`` and ``endpos`` gave. It is None for ``'NO_SLASH'``, which names no position,
-            and an ``int`` for every other reason.
+            ``pos`` and ``endpos`` gave. It is None in two cases, which name no position: for
+            ``'NO_SLASH'``, and for ``'PARAMETER'`` of a write of a ``MediaType``, which writes no
+            text the caller gave. It is an ``int`` for every other refusal.
     """
 
     reason: Reason
@@ -85,10 +91,10 @@ class MediaTypeConstraintError(MediaTypeParserError):
     """
     Raised when a text is of fewer code points than the ``min_length`` of a format or of more
     than its ``max_length``, or than the default maximum where none is set, and when a media type
-    that a format reads or writes is one that its ``allow_parameters``, ``types`` or ``suffixes``
-    refuse. The refusal holds nothing of the text and no media type: a caller who wants the media
-    type reads the text with no option on it, and asks ``is_writable`` of the format, or
-    gives it a ``write_refusal`` of its own, which is handed the constraint broken.
+    that a format reads or writes is one that its ``types`` or ``suffixes`` refuse. The refusal
+    holds nothing of the text and no media type: a caller who wants the media type reads the text
+    with no option on it, and asks ``is_writable`` of the format, or gives it a ``write_refusal``
+    of its own, which is handed the constraint broken.
 
     Attributes:
         constraint: The option broken. ``'MAX_LENGTH'`` is also the default maximum, where no
@@ -124,7 +130,8 @@ class MediaTypeConstraintError(MediaTypeParserError):
 
 def syntax_error(reason: Reason, at: int | None) -> MediaTypeSyntaxError:
     """The library's refusal of a text, which holds its reason and index and nothing of it."""
-    return MediaTypeSyntaxError(_MESSAGES[reason].format(at), reason, at)
+    message = _MESSAGES[reason] if at is not None else _UNPLACED.get(reason, _MESSAGES[reason])
+    return MediaTypeSyntaxError(message.format(at), reason, at)
 
 
 _MESSAGES: dict[Reason, str] = {
@@ -136,12 +143,17 @@ _MESSAGES: dict[Reason, str] = {
     "SUBTYPE_CHARACTER": "the character at index {0} is not one that a subtype admits there",
     "TRAILING_WHITESPACE": "the text ends in whitespace, from index {0}, after no ';'",
     "SEPARATOR": "the character at index {0} is neither ';' nor the end of the text",
+    "PARAMETER": "a parameter begins at index {0}, and refuse_parameters refuses one",
     "PARAMETER_NAME": "the parameter is not a name and '=', and index {0} is where they end",
     "UNCLOSED_QUOTE": "the quoted value that opens at index {0} is never closed",
     "QUOTED_PAIR": "the '\\' at index {0} is not followed by a tab, a space or a visible character",
     "QUOTED_CHARACTER": "the character at index {0} is not one that a quoted value holds",
     "NO_VALUE": "index {0} is where a quoted value or a token character is missing after the '='",
     "DUPLICATE_PARAMETER": "the parameter at index {0} repeats the name of an earlier one",
+}
+# The message of a reason where it names no position: a write of a value refused for a parameter.
+_UNPLACED: dict[Reason, str] = {
+    "PARAMETER": "the media type has a parameter, and refuse_parameters refuses one",
 }
 
 
@@ -160,7 +172,6 @@ def constraint_error(
 
 
 _REFUSALS: dict[Constraint, str] = {
-    "ALLOW_PARAMETERS": "the media type has a parameter, and allow_parameters is False",
     "TYPES": "the type of the media type is not one of types",
     "SUFFIXES": "the subtype of the media type is none of suffixes and has none of them",
 }

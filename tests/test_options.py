@@ -32,7 +32,7 @@ def test_the_format_of_no_option_is_the_standard_one() -> None:
     fmt = MediaTypeFormat()
     assert fmt.max_length == 1024
     assert fmt.min_length == 0
-    assert fmt.allow_parameters is True
+    assert fmt.refuse_parameters is False
     assert fmt.types is None
     assert fmt.suffixes is None
     assert fmt == STANDARD
@@ -40,15 +40,64 @@ def test_the_format_of_no_option_is_the_standard_one() -> None:
     assert repr(fmt) == "MediaTypeFormat()"
 
 
-def test_allow_parameters_false_admits_a_media_type_of_no_parameter() -> None:
-    fmt = MediaTypeFormat(allow_parameters=False)
-    assert _constraint(fmt, "a/b") is None
-    assert _constraint(fmt, "a/b;") is None
-    assert _constraint(fmt, "a/b; ;") is None
-    assert _constraint(fmt, "a/b;c=d") == "ALLOW_PARAMETERS"
-    assert _constraint(MediaTypeFormat(allow_parameters=True), "a/b;c=d") is None
-    # A text that is no media type is refused for that first.
-    assert _constraint(fmt, "a/b;c") == "PARAMETER_NAME"
+def _syntax(fmt: MediaTypeFormat, text: str) -> tuple[str, int | None] | None:
+    """The reason and index a read refuses the text for, or None where it reads it."""
+    try:
+        fmt.read(text)
+    except MediaTypeSyntaxError as error:
+        return error.reason, error.index
+    return None
+
+
+def test_refuse_parameters_admits_a_media_type_of_no_parameter() -> None:
+    fmt = MediaTypeFormat(refuse_parameters=True)
+    # An empty parameter is none.
+    for text in ("a/b", "a/b;", "a/b; ", "a/b; ;", "a/b;;", "a/b ;\t;"):
+        assert _syntax(fmt, text) is None
+        assert fmt.read(text) == STANDARD.read("a/b")
+    for unset in (MediaTypeFormat(), MediaTypeFormat(refuse_parameters=False)):
+        assert unset.read("a/b; c=d").parameters == {"c": "d"}
+
+
+def test_refuse_parameters_refuses_a_parameter_as_syntax_at_its_first_character() -> None:
+    fmt = MediaTypeFormat(refuse_parameters=True)
+    # After the ``;`` and the spaces and tabs that follow it, and not at the ``;``.
+    assert _syntax(fmt, "a/b;c=d") == ("PARAMETER", 4)
+    assert _syntax(fmt, "a/b; c=d") == ("PARAMETER", 5)
+    assert _syntax(fmt, "a/b;\tc=d") == ("PARAMETER", 5)
+    assert _syntax(fmt, "a/b ;c=d") == ("PARAMETER", 5)
+    assert _syntax(fmt, "a/b \t; \t c=d") == ("PARAMETER", 9)
+    assert _syntax(fmt, "text/html;a") == ("PARAMETER", 10)
+    # Empty parameters before the first are none.
+    assert _syntax(fmt, "a/b;;c=d") == ("PARAMETER", 5)
+    assert _syntax(fmt, "a/b; ;c=d") == ("PARAMETER", 6)
+    # Before any fault of the parameter's own, whatever character begins it.
+    assert _syntax(fmt, "a/b;=") == ("PARAMETER", 4)
+    assert _syntax(fmt, 'a/b;"x"') == ("PARAMETER", 4)
+    assert _syntax(fmt, "a/b;c=d ") == ("PARAMETER", 4)
+    assert _syntax(fmt, "a/b; c") == ("PARAMETER", 5)
+    assert _syntax(fmt, "a/b;c=d;c=e") == ("PARAMETER", 4)
+    assert _syntax(fmt, 'a/b;c="') == ("PARAMETER", 4)
+    assert _syntax(fmt, "a/b;\U000000e9") == ("PARAMETER", 4)
+    assert _syntax(fmt, "a/b;\x00") == ("PARAMETER", 4)
+    # Without the option, the parameter's own fault.
+    assert _syntax(STANDARD, "a/b;=") == ("PARAMETER_NAME", 4)
+    assert _syntax(STANDARD, "a/b; c") == ("PARAMETER_NAME", 6)
+    assert _syntax(STANDARD, "a/b;c=d ") == ("TRAILING_WHITESPACE", 7)
+    # A fault before the parameters comes first.
+    assert _syntax(fmt, "a/b c=d") == ("SEPARATOR", 4)
+    assert _syntax(fmt, "a/b ") == ("TRAILING_WHITESPACE", 3)
+    assert _syntax(fmt, "text/*;a=b") == ("MEDIA_RANGE", 5)
+    assert _syntax(fmt, "a/b\U000000e9;c=d") == ("SUBTYPE_CHARACTER", 3)
+    assert _syntax(fmt, "/b;c=d") == ("TYPE_LENGTH", 0)
+    assert _syntax(fmt, "ab;c=d") == ("NO_SLASH", None)
+    # And the length before every character.
+    assert _constraint(MediaTypeFormat(refuse_parameters=True, max_length=6), "a/b;c=d") == (
+        "MAX_LENGTH"
+    )
+    # A refusal for it is no constraint, and the option names none.
+    with pytest.raises(MediaTypeSyntaxError, match=r"^a parameter begins at index 4, and"):
+        fmt.read("a/b;c=d")
 
 
 def test_types_admit_the_types_named_without_ascii_case() -> None:
@@ -76,8 +125,10 @@ def test_suffixes_admit_a_subtype_that_is_one_or_ends_in_a_plus_and_one() -> Non
 
 
 def test_the_options_are_judged_in_order_and_the_first_broken_is_named() -> None:
-    fmt = MediaTypeFormat(allow_parameters=False, types=["text"], suffixes=["json"])
-    assert _constraint(fmt, "a/b;c=d") == "ALLOW_PARAMETERS"
+    fmt = MediaTypeFormat(refuse_parameters=True, types=["text"], suffixes=["json"])
+    # A parameter under refuse_parameters is the text's syntax, judged before the options.
+    assert _constraint(fmt, "a/b;c=d") == "PARAMETER"
+    assert _constraint(fmt, "a/b;") == "TYPES"
     assert _constraint(fmt, "a/b") == "TYPES"
     assert _constraint(fmt, "text/b") == "SUFFIXES"
     assert _constraint(fmt, "text/json") is None
@@ -93,19 +144,25 @@ def test_a_list_is_a_set() -> None:
 
 
 def _unwritten(fmt: MediaTypeFormat, value: MediaType) -> str | None:
-    """The constraint that a write of the value names, or None where it is written."""
+    """The constraint or the reason that a write of the value names, or None where it is
+    written."""
     try:
         fmt.write(value)
     except MediaTypeConstraintError as error:
         assert not fmt.is_writable(value)
         return error.constraint
+    except MediaTypeSyntaxError as error:
+        assert not fmt.is_writable(value)
+        return error.reason
     assert fmt.is_writable(value)
     return None
 
 
 def test_a_write_judges_a_value_by_the_length_of_its_canonical_text_and_then_the_options() -> None:
     value = STANDARD.read("a/b;c=d")
-    assert _unwritten(MediaTypeFormat(allow_parameters=False), value) == "ALLOW_PARAMETERS"
+    assert _unwritten(MediaTypeFormat(refuse_parameters=True), value) == "PARAMETER"
+    assert _unwritten(MediaTypeFormat(refuse_parameters=False), value) is None
+    assert _unwritten(MediaTypeFormat(refuse_parameters=True), STANDARD.read("a/b;")) is None
     assert _unwritten(MediaTypeFormat(types=["x"]), value) == "TYPES"
     assert _unwritten(MediaTypeFormat(suffixes=["x"]), value) == "SUFFIXES"
     assert _unwritten(MediaTypeFormat(types=["a"], suffixes=["b"]), value) is None
@@ -114,6 +171,15 @@ def test_a_write_judges_a_value_by_the_length_of_its_canonical_text_and_then_the
     assert _unwritten(MediaTypeFormat(min_length=8, max_length=20), value) == "MIN_LENGTH"
     assert _unwritten(MediaTypeFormat(max_length=6), value) == "MAX_LENGTH"
     assert _unwritten(MediaTypeFormat(max_length=6, types=["x"]), value) == "MAX_LENGTH"
+    # The length, then a parameter under refuse_parameters, then the options on the value.
+    assert _unwritten(MediaTypeFormat(max_length=6, refuse_parameters=True), value) == "MAX_LENGTH"
+    assert _unwritten(MediaTypeFormat(min_length=8, refuse_parameters=True), value) == "MIN_LENGTH"
+    both = MediaTypeFormat(refuse_parameters=True, types=["x"], suffixes=["y"])
+    assert _unwritten(both, value) == "PARAMETER"
+    assert _unwritten(both, STANDARD.read("a/b")) == "TYPES"
+    assert _unwritten(MediaTypeFormat(refuse_parameters=True, suffixes=["y"]), value) == (
+        "PARAMETER"
+    )
     for write in (MediaTypeFormat().write, MediaTypeFormat().is_writable):
         with pytest.raises(TypeError, match=r"^a MediaType is wanted, not a str$"):
             write("a/b")  # type: ignore[arg-type]
@@ -161,8 +227,13 @@ def test_an_option_that_is_of_a_wrong_type_is_a_type_error() -> None:
     assert _refused(min_length=False) == "TypeError: min_length must be an int, not bool"
     assert _refused(max_length="5") == "TypeError: max_length must be an int, not str"
     assert _refused(min_length=1.0) == "TypeError: min_length must be an int, not float"
-    assert _refused(allow_parameters=0) == "TypeError: allow_parameters must be a bool, not int"
-    assert _refused(allow_parameters="no") == "TypeError: allow_parameters must be a bool, not str"
+    assert _refused(refuse_parameters=1) == "TypeError: refuse_parameters must be a bool, not int"
+    assert _refused(refuse_parameters="yes") == (
+        "TypeError: refuse_parameters must be a bool, not str"
+    )
+    # The option of 1.0.0 is gone, with no alias.
+    with pytest.raises(TypeError, match=r"unexpected keyword argument 'allow_parameters'"):
+        MediaTypeFormat(allow_parameters=False)  # type: ignore[call-arg]
     assert _refused(types="text") == (
         "TypeError: types must be an iterable of str, and a str is not read as one"
     )
@@ -242,10 +313,10 @@ def test_a_format_holds_plain_values_and_not_the_callers_objects() -> None:
 def test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole() -> None:
     made = [
         MediaTypeFormat(
-            max_length=50, min_length=2, allow_parameters=False, types=["a"], suffixes=["b"]
+            max_length=50, min_length=2, refuse_parameters=True, types=["a"], suffixes=["b"]
         ),
         MediaTypeFormat(
-            suffixes=["b"], types=["a"], allow_parameters=False, min_length=2, max_length=50
+            suffixes=["b"], types=["a"], refuse_parameters=True, min_length=2, max_length=50
         ),
     ]
     assert made[0] == made[1]
@@ -260,18 +331,20 @@ def test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole() -
         assert repr(other) == repr(made[0])
     # Each option counts, and one given what unset is is no option.
     base = MediaTypeFormat()
-    for same in ({"max_length": 1024}, {"min_length": 0}, {"allow_parameters": True}):
+    for same in ({"max_length": 1024}, {"min_length": 0}, {"refuse_parameters": False}):
         assert MediaTypeFormat(**same) == base
         assert hash(MediaTypeFormat(**same)) == hash(base)
         assert repr(MediaTypeFormat(**same)) == "MediaTypeFormat()"
     for other_options in (
         {"max_length": 1023},
         {"min_length": 1},
-        {"allow_parameters": False},
+        {"refuse_parameters": True},
         {"types": ["a"]},
         {"suffixes": ["a"]},
     ):
         assert MediaTypeFormat(**other_options) != base
+    refusing = MediaTypeFormat(refuse_parameters=True)
+    assert repr(refusing) == "MediaTypeFormat(refuse_parameters=True)"
     assert MediaTypeFormat(types=["a"]) != MediaTypeFormat(suffixes=["a"])
     assert MediaTypeFormat(types=["a"]) != MediaTypeFormat(types=["b"])
     # Formats made of the same options, once resolved, are equal, with one hash, one repr and one
@@ -294,7 +367,7 @@ def test_two_formats_of_the_same_options_are_equal_hash_alike_and_copy_whole() -
     assert MediaTypeFormat(max_length=5) != MediaTypeFormat(min_length=5)
     assert MediaTypeFormat() != "format"
     # The accessors make the format again.
-    names = ("max_length", "min_length", "allow_parameters", "types", "suffixes")
+    names = ("max_length", "min_length", "refuse_parameters", "types", "suffixes")
     for fmt in (*made, base, *same_names):
         assert MediaTypeFormat(**{name: getattr(fmt, name) for name in names}) == fmt
 
@@ -348,11 +421,11 @@ def test_neither_class_can_be_subclassed_at_runtime() -> None:
 
 
 def test_a_write_reads_the_fields_and_not_the_properties() -> None:
-    fmt = MediaTypeFormat(allow_parameters=False, types=["text"], suffixes=["json"])
+    fmt = MediaTypeFormat(refuse_parameters=True, types=["text"], suffixes=["json"])
     media_type = STANDARD.read("text/a+json;b=c")
-    assert _unwritten(fmt, media_type) == "ALLOW_PARAMETERS"
+    assert _unwritten(fmt, media_type) == "PARAMETER"
     with patch.object(MediaType, "parameters", property(lambda self: {})):
-        assert _unwritten(fmt, media_type) == "ALLOW_PARAMETERS"
+        assert _unwritten(fmt, media_type) == "PARAMETER"
     with patch.object(MediaType, "type", property(lambda self: "image")):
         assert _unwritten(MediaTypeFormat(types=["image"]), media_type) == "TYPES"
     with patch.object(MediaType, "subtype", property(lambda self: "x+xml")):
