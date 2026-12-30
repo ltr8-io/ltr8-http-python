@@ -264,7 +264,8 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   passed, with a character beyond U+FFFF before it
   (`test_refusals.py::test_the_reason_the_index_and_the_message_are_these`,
   `test_ranges.py::test_an_index_counts_from_the_start_of_the_text_in_code_points`). `index` is
-  `None` for `NO_SLASH` alone and an `int` for every other reason.
+  `None` in two cases, `NO_SLASH` and `PARAMETER` of a write of a `MediaType`, and an `int` for
+  every other refusal.
 - **No pattern has a group, a look, a possessive run or a class of the host's, and none names a
   character beyond `~`, the last printable of ASCII** (`test_host.py::
   test_no_pattern_of_the_library_has_a_group_a_look_or_a_possessive_run_or_leaves_ascii`),
@@ -356,9 +357,10 @@ broken, but for one: the length's order, the least first, cannot be seen to fail
   empty parameter is none, and a fault before the parameters and the length come first
   (`test_options.py::test_refuse_parameters_refuses_a_parameter_as_syntax_at_its_first_character`,
   `::test_refuse_parameters_admits_a_media_type_of_no_parameter`). A write of a media type with a
-  parameter under it is refused for `PARAMETER` through the write refusal's `syntax`, at the first
-  parameter of the canonical text
-  (`test_format.py::test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index`).
+  parameter under it is refused for `PARAMETER` through the write refusal's `syntax`, with an
+  `index` of `None`, as the contract's write of a value names none; a write of a text, whole or by
+  parts, keeps the read's index
+  (`test_format.py::test_refuse_parameters_refuses_as_syntax_and_a_value_written_names_no_index`).
 - **The options on the media type are judged after the text, in the order `types`, `suffixes`**,
   and a list is a set. A write of a media type judges the length of its canonical text, counted and
   not made, then a parameter under `refuse_parameters`, and then the options on the value
@@ -417,8 +419,9 @@ These are this port's own choices, in Python's idiom.
   `@final` binds a type checker alone and a subclass could change what a write and `==` read. A
   write reads the private fields.
 - The reasons and constraints are strings, `Reason` and `Constraint`, the suite's, and a constraint
-  is its option's name in upper case. **`index` is `int | None`, and `None` for `NO_SLASH`
-  alone**: -1 would be an index in Python, where `text[-1]` is the last character.
+  is its option's name in upper case. **`index` is `int | None`, and `None` in two cases**, which
+  name no position: `NO_SLASH`, and `PARAMETER` of a write of a `MediaType`, which writes no text
+  the caller gave. -1 would be an index in Python, where `text[-1]` is the last character.
 - **A refusal by an option holds no media type** and no text: a media type holds the text's
   parameters, so it is as unsafe to log as the text. A caller reads the text with no
   option on the media type and asks `fmt.is_writable(media_type)`, or gives a refusal

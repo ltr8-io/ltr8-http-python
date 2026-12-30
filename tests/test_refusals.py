@@ -264,7 +264,9 @@ def test_no_path_of_a_refusal_holds_any_of_the_text() -> None:
     # A write of a media type with a parameter, which refuse_parameters refuses.
     with pytest.raises(MediaTypeSyntaxError) as written:
         REFUSING.write(STANDARD.read(f"{SECRET}/b;{SECRET}={SECRET}"))
-    assert (written.value.reason, written.value.index) == ("PARAMETER", 10)
+    assert (written.value.reason, written.value.index) == ("PARAMETER", None)
+    assert str(written.value) == "the media type has a parameter, and refuse_parameters refuses one"
+    assert written.value.args == (str(written.value), "PARAMETER", None)
     assert not _holds_secret(written.value)
     refused += 1
     assert refused == 5 * 15 + 5

@@ -38,7 +38,8 @@ _PAIRED = re.compile(r"[\t \x21-\x7e]")
 
 
 class SyntaxFault(NamedTuple):
-    """Why a text is no media type, and where: ``at`` is None for ``NO_SLASH`` alone."""
+    """Why a text is no media type, and where: ``at`` is None for ``NO_SLASH``, and for
+    ``PARAMETER`` of a write of a ``MediaType``, which judges no text."""
 
     reason: Reason
     at: int | None

@@ -255,7 +255,7 @@ def test_a_write_refusal_is_handed_text_and_never_the_media_type() -> None:
     assert writer.calls == 13
 
 
-def test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index() -> None:
+def test_refuse_parameters_refuses_as_syntax_and_a_value_written_names_no_index() -> None:
     reader, writer = Refusal(), Refusal()
     fmt = MediaTypeFormat(
         refuse_parameters=True, types=["x"], read_refusal=reader, write_refusal=writer
@@ -266,15 +266,15 @@ def test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index(
         assert handed[1] is text
         assert handed[2:] == (2, 10, fmt, "PARAMETER", 7)
     assert reader.calls == 3
-    # A media type is handed as its canonical text, the index into it, before the option on the
-    # type is judged.
+    # A media type is handed as its canonical text, with no index, as the write of a value names
+    # none, before the option on the type is judged. A write of a text keeps the read's index.
     media_type = STANDARD.read('Text/Plain; A="b c"')
     assert _caught(lambda: fmt.write(media_type)) == (
         "syntax",
         'text/plain;a="b c"',
         fmt,
         "PARAMETER",
-        11,
+        None,
     )
     assert _caught(lambda: fmt.write_str("a/b; c=d")) == ("syntax", "a/b; c=d", fmt, "PARAMETER", 5)
     field = "Content-Type: a/b; c=d"
@@ -288,8 +288,8 @@ def test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index(
     assert writer.calls == 3
     # The library's own: of a range, the index from the larger text's start.
     own = MediaTypeFormat(refuse_parameters=True)
-    writes: list[tuple[Callable[[], str], int]] = [
-        (lambda: own.write(media_type), 11),
+    writes: list[tuple[Callable[[], str], int | None]] = [
+        (lambda: own.write(media_type), None),
         (lambda: own.write_str("a/b; c=d"), 5),
         (lambda: own.write_value(field, 14, 22, 15, 17), 19),
     ]
@@ -297,6 +297,14 @@ def test_a_parameter_under_refuse_parameters_is_handed_as_syntax_with_its_index(
         with pytest.raises(MediaTypeSyntaxError) as refused:
             write()
         assert (refused.value.reason, refused.value.index) == ("PARAMETER", index)
+        if index is None:
+            assert str(refused.value) == (
+                "the media type has a parameter, and refuse_parameters refuses one"
+            )
+        else:
+            assert str(refused.value) == (
+                f"a parameter begins at index {index}, and refuse_parameters refuses one"
+            )
     assert not own.is_writable(media_type)
     assert not own.is_writable_str("a/b; c=d")
     assert not own.is_writable_value(field, 14, 22, 15, 17)
@@ -550,9 +558,13 @@ def test_a_refused_write_answers_nothing_and_a_written_text_reads_back() -> None
                 fmt.read(str(media_type))
             assert type(read.value) is type(write.value)
             assert vars(read.value).keys() - {"count"} == vars(write.value).keys() - {"count"}
-            for name in vars(read.value).keys() - {"count"}:
+            # The write of a value names no index for a parameter; the read of its text does.
+            for name in vars(read.value).keys() - {"count", "index"}:
                 assert getattr(read.value, name) == getattr(write.value, name)
-            syntax += isinstance(write.value, MediaTypeSyntaxError)
+            if isinstance(write.value, MediaTypeSyntaxError):
+                assert (write.value.reason, write.value.index) == ("PARAMETER", None)
+                assert type(vars(read.value)["index"]) is int
+                syntax += 1
             continue
         written = fmt.write(media_type)
         checked += 1
